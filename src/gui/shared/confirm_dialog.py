@@ -1,0 +1,11 @@
+from nicegui import ui
+
+
+async def confirm_delete(name: str) -> bool:
+    """Ask before deleting something. True if the user clicked Delete."""
+    with ui.dialog() as dialog, ui.card():
+        ui.label(f'Delete "{name}"? This can\'t be undone.')
+        with ui.row().classes("w-full justify-end"):
+            ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat")
+            ui.button("Delete", color="negative", on_click=lambda: dialog.submit(True))
+    return bool(await dialog)  # None (clicked outside) counts as cancel

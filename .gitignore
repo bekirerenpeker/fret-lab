@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+.venv/
+
+# Tool caches
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+
+# NiceGUI's local storage (app.storage files)
+.nicegui/
+
+# Test project: large WAVs and copies of downloaded music, not source code
+test_project/

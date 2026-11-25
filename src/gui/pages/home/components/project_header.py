@@ -1,0 +1,63 @@
+from pathlib import Path
+
+from nicegui import ui
+
+from core.actions.project import create_new_project, load_project_metadata
+from core.actions.track import create_track_from_file
+from gui import state
+from gui.pages.home.components.track_list import track_list
+from gui.shared.dialogs import MEDIA_FILE_TYPES, pick_file, pick_folder
+from gui.shared.run_action import run_action
+
+
+async def _open_project() -> None:
+    folder = await pick_folder()
+    if folder is None:
+        return
+    state.project_folder = folder
+    ui.navigate.reload()  # redraw the whole page for the new project
+
+
+async def _new_project() -> None:
+    folder = await pick_folder()
+    if folder is None:
+        return
+    path = Path(folder)
+    try:
+        # the picked folder is the project; its name is the project's name
+        create_new_project(str(path.parent), path.name)
+    except (ValueError, OSError) as e:
+        ui.notify(str(e), type="negative")
+        return
+    state.project_folder = folder
+    ui.navigate.reload()
+
+
+async def _create_track_from_media() -> None:
+    if state.project_folder is None:
+        return
+    file = await pick_file(MEDIA_FILE_TYPES)
+    if file is None:
+        return
+    await run_action(
+        f"Importing {Path(file).name}…",
+        create_track_from_file,
+        state.project_folder,
+        file,
+        Path(file).stem,
+        on_done=track_list.refresh,
+    )
+
+
+@ui.refreshable
+def project_header() -> None:
+    if state.project_folder is None:
+        return
+    project = load_project_metadata(state.project_folder)
+    with ui.row().classes("w-full items-center"):
+        ui.label(project.name).classes("text-2xl font-bold")
+        ui.space()  # pushes the menu to the right
+        with ui.button(icon="menu").props("flat"), ui.menu():
+            ui.menu_item("Open project", on_click=_open_project)
+            ui.menu_item("New project", on_click=_new_project)
+            ui.menu_item("Create track from media", on_click=_create_track_from_media)

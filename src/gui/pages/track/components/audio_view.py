@@ -1,0 +1,61 @@
+from fastapi import HTTPException
+from fastapi.responses import FileResponse
+from nicegui import app, ui
+
+from core.actions.region import flatten_regions
+from core.actions.track import get_track_audio_file, load_track_metadata, track_exists
+from core.models.region import Region
+from core.models.track import Track
+from gui import state
+
+
+@app.get("/track-audio/{track_id}")
+def _track_audio(track_id: str) -> FileResponse:
+    """Serves a track's WAV from the currently open project (used for playback)."""
+    if state.project_folder is None or not track_exists(state.project_folder, track_id):
+        raise HTTPException(status_code=404, detail="Track not found")
+    track = load_track_metadata(state.project_folder, track_id)
+    return FileResponse(
+        get_track_audio_file(state.project_folder, track), media_type="audio/wav"
+    )
+
+
+class AudioView(ui.element, component="audio_view.js"):
+    """Wrapper that keeps its lanes in sync: one shared time (center line) + zoom.
+
+    Pan: drag with the left mouse button. Zoom: mouse wheel.
+    Below the lanes: play/pause button and a time slider, synced with the same time.
+    Playback runs in the browser (Web Audio); each channel can be muted.
+    Put ChannelLanes (or Waveforms) inside it with `with AudioView(track): ...`.
+    """
+
+    def __init__(
+        self,
+        track: Track,
+        time: float = 0.0,
+        zoom: float = 1.0,
+        min_visible: float = 1.0,
+        regions: list[Region] | None = None,
+    ) -> None:
+        super().__init__()
+        self._props["duration"] = track.audio.duration_sec
+        self._props["initial_time"] = time
+        self._props["initial_zoom"] = zoom
+        self._props["min_visible"] = min_visible
+        self._props["audio_url"] = f"/track-audio/{track.guid}"
+        self.set_regions(regions or [])
+
+    def set_regions(self, regions: list[Region]) -> None:
+        """Regions to overlay (topmost first); only the winning one shows at each moment."""
+        self._props["segments"] = [
+            {"start": start, "end": end, "color": region.color}
+            for start, end, region in flatten_regions(regions)
+        ]
+
+    async def get_time(self) -> float:
+        """The current time (seconds at the center line / playhead), asked from the browser."""
+        return float(await self.run_method("getTime"))
+
+    def set_muted(self, channel: int, muted: bool) -> None:
+        """Mute / unmute one channel of the playback."""
+        self.run_method("setMuted", channel, muted)

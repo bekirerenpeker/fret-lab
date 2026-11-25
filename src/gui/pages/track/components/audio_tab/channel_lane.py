@@ -3,7 +3,7 @@ from collections.abc import Callable
 from nicegui import ui
 
 from core.models.track import Track
-from gui.pages.track.components.waveform import Waveform
+from gui.pages.track.components.audio_tab.waveform import Waveform
 
 
 class ChannelLane(ui.row):

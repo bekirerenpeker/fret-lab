@@ -3,7 +3,7 @@ from nicegui import ui
 from core.actions.track import load_track_metadata, track_exists
 from core.models.track import Track
 from gui import state
-from gui.pages.track.components.audio_tab import audio_tab
+from gui.pages.track.components.audio_tab.audio_tab import audio_tab
 from gui.pages.track.components.track_header import track_header
 
 

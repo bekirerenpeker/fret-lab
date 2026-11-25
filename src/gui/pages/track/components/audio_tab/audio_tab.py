@@ -3,9 +3,9 @@ from nicegui import ui
 from core.actions.region import get_regions
 from core.models.track import Track
 from gui import state
-from gui.pages.track.components.audio_view import AudioView
-from gui.pages.track.components.channel_lane import ChannelLane
-from gui.pages.track.components.regions_sidebar import RegionsSidebar
+from gui.pages.track.components.audio_tab.audio_view import AudioView
+from gui.pages.track.components.audio_tab.channel_lane import ChannelLane
+from gui.pages.track.components.audio_tab.regions_sidebar import RegionsSidebar
 
 
 def audio_tab(track: Track) -> None:

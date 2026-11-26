@@ -7,12 +7,14 @@ from core.actions.region import get_regions, save_regions
 from core.actions.track import get_track_audio_file, get_track_folder, load_track_metadata
 from core.constants import (
     NOTES_MERGED_FILENAME,
+    TRACK_NOTES_CLEANUP_FILENAME,
     NOTES_RAW_FILENAME,
     NOTES_REGIONS_FOLDER_NAME,
     TRACK_NOTES_FOLDER_NAME,
 )
 from core.models.note import Note
 from core.models.region import Region
+from core.notes.cleanup import CleanupConfig, apply_cleanup
 from core.notes.create import create_notes
 from core.notes.merge import merge_notes
 from core.notes.raw import CancelFn, ProgressFn, RawNotes, compute_raw, load_raw, save_raw
@@ -78,11 +80,26 @@ def _region_key(region: Region, raw_mtime: int) -> dict:
     }
 
 
+def load_cleanup(project_folder: str, track_id: str) -> CleanupConfig:
+    """The track's note cleanup settings (notes_cleanup.json); empty = every filter at its defaults (off)."""
+    file = get_track_folder(project_folder, track_id) / TRACK_NOTES_CLEANUP_FILENAME
+    return orjson.loads(file.read_bytes()) if file.is_file() else {}
+
+
+def save_cleanup_filter(project_folder: str, track_id: str, filter_id: str, settings: dict) -> None:
+    """Save one cleanup filter's settings ({} = back to its defaults)."""
+    config = load_cleanup(project_folder, track_id)
+    config[filter_id] = settings
+    file = get_track_folder(project_folder, track_id) / TRACK_NOTES_CLEANUP_FILENAME
+    file.write_bytes(orjson.dumps(config, option=orjson.OPT_INDENT_2))
+
+
 def update_notes(project_folder: str, track_id: str) -> list[Note] | None:
-    """Bring the track's notes up to date and return the merged notes (None if there's no raw output yet).
+    """Bring the track's notes up to date and return the final notes (None if there's no raw output yet).
 
     Regions whose settings, start / end or raw output changed are calculated again (notes/regions/<guid>.json);
-    the others are read from their file. Files of deleted regions are removed. The merge is saved to notes.json.
+    the others are read from their file. Files of deleted regions are removed. Then the regions are merged,
+    the cleanup filters run, and the result is saved to notes.json.
     """
     folder = get_notes_folder(project_folder, track_id)
     raw_file = folder / NOTES_RAW_FILENAME
@@ -111,13 +128,13 @@ def update_notes(project_folder: str, track_id: str) -> list[Note] | None:
         if file.stem not in guids:
             file.unlink()
 
-    merged = merge_notes(region_notes, regions)
-    (folder / NOTES_MERGED_FILENAME).write_bytes(orjson.dumps(merged))
-    return merged
+    notes = apply_cleanup(merge_notes(region_notes, regions), load_cleanup(project_folder, track_id))
+    (folder / NOTES_MERGED_FILENAME).write_bytes(orjson.dumps(notes))
+    return notes
 
 
 def load_notes(project_folder: str, track_id: str) -> list[Note] | None:
-    """The merged notes as last saved (notes.json), or None if there are none yet."""
+    """The final notes as last saved (notes.json), or None if there are none yet."""
     file = get_notes_folder(project_folder, track_id) / NOTES_MERGED_FILENAME
     if not file.is_file():
         return None

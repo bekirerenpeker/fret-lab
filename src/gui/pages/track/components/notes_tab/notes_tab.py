@@ -1,6 +1,6 @@
 from nicegui import run, ui
 
-from core.actions.notes import has_raw, set_region_note_settings, update_notes
+from core.actions.notes import has_raw, load_cleanup, save_cleanup_filter, set_region_note_settings, update_notes
 from core.actions.region import get_regions
 from core.models.track import Track
 from gui import state
@@ -48,7 +48,7 @@ class NotesTab(ui.column):
                 self._build()
         assert self._view is not None and self._sidebar is not None
         self._view.set_regions(regions)
-        self._sidebar.set_regions(regions)
+        self._sidebar.show(regions, load_cleanup(project_folder, self.track.guid))
         await self._recalculate()
 
     async def _settings_changed(self, region_guid: str, settings: dict) -> None:
@@ -58,6 +58,11 @@ class NotesTab(ui.column):
         except ValueError as e:
             ui.notify(str(e), type="warning")
             return
+        await self._recalculate()
+
+    async def _cleanup_changed(self, filter_id: str, settings: dict) -> None:
+        assert state.project_folder is not None
+        save_cleanup_filter(state.project_folder, self.track.guid, filter_id, settings)
         await self._recalculate()
 
     async def _recalculate(self) -> None:
@@ -103,6 +108,8 @@ class NotesTab(ui.column):
                 self._roll = PianoRoll(track.audio.duration_sec)
                 for channel in range(track.audio.channels):
                     ChannelLane(track, channel, height=LANE_HEIGHT, on_mute_change=view.set_muted)
-            self._sidebar = NotesSidebar(on_change=self._settings_changed)
+            self._sidebar = NotesSidebar(
+                on_region_change=self._settings_changed, on_cleanup_change=self._cleanup_changed
+            )
         self._view = view
         self._has_view = True

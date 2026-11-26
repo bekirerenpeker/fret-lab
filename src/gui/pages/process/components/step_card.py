@@ -47,6 +47,10 @@ class StepCard(ui.card):
         self.config.settings[step.id] = values
         self._changed()
 
+    def _reset_settings(self, step: StepDef) -> None:
+        self.config.settings.pop(step.id, None)  # nothing saved = the defaults
+        self._changed()
+
     def _set_kept(self, output: str, kept: bool) -> None:
         if kept:
             self.config.discarded = [o for o in self.config.discarded if o != output]
@@ -107,6 +111,7 @@ class StepCard(ui.card):
                 step.settings,
                 self.config.settings.get(step.id, {}),
                 on_change=lambda values: self._set_settings(step, values),
+                on_reset=lambda: self._reset_settings(step),
             )
 
             if step.outputs:

@@ -82,14 +82,14 @@ class NoteSettings:
         ),
     )
     melodia_trick: bool = field(
-        default=True,
+        default=False,
         metadata=ui(
             "Melodia trick",
             help=(
                 "Also builds notes out of sound that had no clear start, which recovers legato notes "
                 "(hammer-ons, pull-offs, slides) that have no new pick attack. "
-                "It also adds some false notes from ringing strings and overtones: turn it off for "
-                "strummed or very percussive parts, or when you see many extra notes."
+                "It also adds many false notes from ringing strings and overtones, so it's off by default: "
+                "turn it on for slow, legato parts where notes are missing."
             ),
         ),
     )

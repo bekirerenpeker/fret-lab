@@ -6,6 +6,7 @@
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]); // pitch classes of the black keys (C = 0)
 const MIN_SPAN = 12; // show at least an octave
 const MARGIN = 2; // extra semitones above / below the notes found
+const NOTE_EDGE = "#0b2545"; // dark navy: note outlines and start ticks, clearly darker than the blue fill
 
 export default {
   template: `
@@ -172,23 +173,28 @@ export default {
       }
       ctx.globalAlpha = 1;
 
-      // notes
+      // notes: filled bars with a dark outline, a darker tick at the start and a 1 px gap at the end,
+      // so notes that touch each other still read as separate notes
       const notes = this.notes || [];
       const tFirst = start;
       const tLast = start + visible;
-      ctx.fillStyle = color;
-      ctx.strokeStyle = "rgba(0, 0, 0, 0.35)";
-      ctx.lineWidth = 1;
       const barHeight = Math.max(1, rowHeight - 2);
       for (let i = 0; i < notes.length; i += 4) {
         const s = notes[i];
         const e = notes[i + 1];
         if (e < tFirst || s > tLast) continue;
         const x = toX(s);
-        const w = Math.max(2, (e - s) / secPerPx);
+        const w = Math.max(2, (e - s) / secPerPx - 1);
         const y = rowY(notes[i + 2]) + (rowHeight - barHeight) / 2;
+        ctx.fillStyle = color;
         ctx.fillRect(x, y, w, barHeight);
-        if (w > 4 && barHeight > 4) ctx.strokeRect(x + 0.5, y + 0.5, w - 1, barHeight - 1);
+        ctx.fillStyle = NOTE_EDGE;
+        ctx.fillRect(x, y, Math.min(2, w), barHeight); // start tick
+        if (w > 3 && barHeight > 3) {
+          ctx.strokeStyle = NOTE_EDGE;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x + 0.5, y + 0.5, w - 1, barHeight - 1);
+        }
       }
 
       // playhead: the current time is always at the center

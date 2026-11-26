@@ -1,4 +1,5 @@
 import colorsys
+import dataclasses
 import random
 import uuid
 from pathlib import Path
@@ -125,3 +126,28 @@ def flatten_regions(regions: list[Region]) -> list[tuple[float, float, Region]]:
         else:
             pieces.append((start, end, winner))
     return pieces
+
+
+def clip_regions(regions: list[Region], start_sec: float, duration_sec: float) -> list[Region]:
+    """Regions for audio that was cut to start_sec .. start_sec + duration_sec.
+
+    Every region is shifted by -start_sec and trimmed to the new length; regions that end up
+    completely outside are dropped. The last one (the base region) is set to cover the whole new length.
+    """
+    if not regions:
+        return []
+    *others, base = regions
+    result = []
+    for region in others:
+        start, end = region.start_sec - start_sec, region.end_sec - start_sec
+        if (start <= 0 and end <= 0) or (start >= duration_sec and end >= duration_sec):
+            continue  # completely outside the clip
+        result.append(
+            dataclasses.replace(
+                region,
+                start_sec=min(max(start, 0.0), duration_sec),
+                end_sec=min(max(end, 0.0), duration_sec),
+            )
+        )
+    result.append(dataclasses.replace(base, start_sec=0.0, end_sec=duration_sec))
+    return result

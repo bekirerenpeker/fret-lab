@@ -1,3 +1,4 @@
+import copy
 import shutil
 import uuid
 from datetime import UTC, datetime
@@ -7,6 +8,7 @@ import numpy as np
 import orjson
 import soundfile as sf
 
+from core.actions.region import clip_regions
 from core.actions.track import get_track_audio_file, get_track_folder, load_track_metadata, save_track_metadata
 from core.constants import (
     PROCESSING_SAMPLE_RATE,
@@ -14,9 +16,11 @@ from core.constants import (
     TRACK_PROCESSING_FILENAME,
     TRACK_REGIONS_FILENAME,
 )
+from core.models.region import Region
 from core.models.track import Track, TrackAudio, TrackSource
 from core.processing.models import MIX_STEM, AudioItem, ChainConfig, StepProgressFn
 from core.processing.runner import CancelFn, PreviewTarget, ProgressFn, run_chain
+from core.processing.steps.clip import ClipSettings, clip_window
 from core.serialize import class_from_dict, dict_from_class
 
 
@@ -38,8 +42,22 @@ def processed_track_name(parent_name: str, labels: list[str]) -> str:
     return ", ".join([parent_name, *labels])
 
 
+def _clip_start(config: ChainConfig) -> float | None:
+    """Where the clip step starts (seconds in the parent), or None if clip is off."""
+    slot_config = config.slots.get("clip")
+    if slot_config is None or not slot_config.enabled:
+        return None
+    start, _ = clip_window(class_from_dict(ClipSettings, slot_config.settings.get("clip", {})))
+    return start
+
+
 def _write_result_track(
-    project_folder: str, parent: Track, item: AudioItem, stem: str | None, config: ChainConfig
+    project_folder: str,
+    parent: Track,
+    item: AudioItem,
+    stem: str | None,
+    config: ChainConfig,
+    clip_start: float | None,
 ) -> Track:
     track_id = str(uuid.uuid4())
     track_folder = get_track_folder(project_folder, track_id)
@@ -52,8 +70,12 @@ def _write_result_track(
         sf.write(track_folder / TRACK_AUDIO_FILENAME, samples, item.sample_rate, subtype="PCM_16")
 
         parent_regions = get_track_folder(project_folder, parent.guid) / TRACK_REGIONS_FILENAME
-        if parent_regions.is_file():  # same timing, so the parent's regions still fit
+        if parent_regions.is_file() and clip_start is None:  # same timing, so the parent's regions still fit
             shutil.copyfile(parent_regions, track_folder / TRACK_REGIONS_FILENAME)
+        elif parent_regions.is_file():  # clipped: shift and trim them to the new timing
+            regions = [class_from_dict(Region, r) for r in orjson.loads(parent_regions.read_bytes())]
+            regions = clip_regions(regions, clip_start, len(samples) / item.sample_rate)
+            (track_folder / TRACK_REGIONS_FILENAME).write_bytes(orjson.dumps(regions, option=orjson.OPT_INDENT_2))
 
         track = Track(
             guid=track_id,
@@ -108,17 +130,21 @@ def process_track(
     )
 
     separated = list(groups) != [MIX_STEM]
+    clip_start = _clip_start(config)
     created: list[Track] = []
     try:
         for stem, items in groups.items():
             for item in items:
-                created.append(_write_result_track(project_folder, parent, item, stem if separated else None, config))
+                created.append(
+                    _write_result_track(
+                        project_folder, parent, item, stem if separated else None, config, clip_start
+                    )
+                )
     except Exception:
         for track in created:  # all or nothing
             shutil.rmtree(get_track_folder(project_folder, track.guid), ignore_errors=True)
         raise
     return created
-
 
 
 PREVIEW_LENGTH_SEC = 5.0
@@ -136,7 +162,11 @@ def preview_track(
     """Run the chain up to `target` on 5 s around center_sec; write the outputs as WAVs.
 
     out_folder is emptied first. Returns (labels, wav file) per output.
+    The clip step is skipped: center_sec is a time in the full track (the player's playhead).
     """
+    config = copy.deepcopy(config)
+    if "clip" in config.slots:
+        config.slots["clip"].enabled = False
     parent = load_track_metadata(project_folder, track_id)
     audio_file = get_track_audio_file(project_folder, parent)
     info = sf.info(audio_file)

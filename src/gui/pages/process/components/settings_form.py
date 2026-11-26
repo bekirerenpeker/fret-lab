@@ -34,6 +34,12 @@ def settings_form(settings_cls: type, values: dict, on_change: Callable[[dict], 
                 value=current[f.name],
                 on_change=lambda e, set_value=set_value: set_value(e.value),
             ).classes("w-64")
+        elif tp is str:
+            ui.input(
+                label,
+                value=current[f.name],
+                on_change=lambda e, set_value=set_value: set_value(e.value),
+            ).classes("w-80")
         elif tp is bool:
             ui.switch(
                 label,

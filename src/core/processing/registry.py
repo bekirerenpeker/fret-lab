@@ -24,6 +24,7 @@ from core.processing.steps.cleanup import (
     dereverb_roformer,
     uvr_deecho_dereverb,
 )
+from core.processing.steps.clip import ClipSettings, clip
 from core.processing.steps.final import NoiseGateSettings, NormalizeSettings, noise_gate, normalize
 from core.processing.steps.separation import (
     BS_ROFORMER_SW_STEMS,
@@ -36,6 +37,17 @@ from core.processing.steps.separation import (
 
 SLOTS: list[SlotDef] = [
     # ----- before separation -----
+    SlotDef(
+        "clip",
+        "Clip",
+        BEFORE,
+        description=(
+            "Keeps only part of the song, from start to end (pick the times with the player above). "
+            "Runs first, so every other step only works on that part, which also makes them faster. "
+            "Regions are shifted and trimmed to match. Instant."
+        ),
+        options=[StepDef("clip", "Clip", ClipSettings, clip)],
+    ),
     SlotDef(
         "channel_mode",
         "Channel mode",

@@ -41,21 +41,20 @@ def _open(track: Track, button: ui.button) -> None:
 
 
 def _job_status(track: Track) -> None:
-    """Spinner + "Processing n/N" / "Calculating notes…" while a job runs, a red badge if it failed."""
+    """Spinner + "Processing n/N" / "Calculating notes…" / ... while a job runs, a red badge if it failed."""
     job = jobs.jobs.get(track.guid)
     if job is None:
         return
-    if job.state == jobs.RUNNING and job.kind == jobs.NOTES:
+    if job.state == jobs.RUNNING and job.kind != jobs.PROCESSING:
         ui.spinner(size="sm")
-        ui.label("Calculating notes…").classes("text-sm text-grey-7")
+        ui.label(f"{job.name}…").classes("text-sm text-grey-7")
     elif job.state == jobs.RUNNING:
         ui.spinner(size="sm")
         ui.label().classes("text-sm text-grey-7").bind_text_from(
             job, "step_index", backward=lambda _: f"Processing {job.step_index}/{job.step_count}"
         )
     elif job.state == jobs.FAILED:
-        failed = "Processing failed" if job.kind == jobs.PROCESSING else "Calculating notes failed"
-        with ui.badge(failed, color="negative"):
+        with ui.badge(f"{job.name} failed", color="negative"):
             ui.tooltip(job.error or "")
 
 

@@ -5,6 +5,8 @@
 // - playback uses Web Audio: source -> splitter -> one gain per channel (mute) -> speakers
 // - optional synth (notes tab): the notes are rendered into a second buffer and a toggle
 //   left of play / pause switches between the audio track and that buffer
+// - optional metronome (rhythm tab): a click on every beat (higher on bar starts) rendered into a
+//   third buffer, played together with the audio (or synth), with its own on / off and volume
 // Lanes (waveform.js) inside it listen to its "viewchange" event, so everything stays in
 // sync in the browser without a round trip to Python.
 
@@ -73,6 +75,33 @@ async function renderNotes(notes, duration, isStale) {
   return buffer;
 }
 
+// ---------- metronome sound ----------
+// A short sine "tick" per beat with a fast decay; bar starts are higher and louder.
+
+const CLICK_RATE = 22050;
+const CLICK_SEC = 0.04; // length of one click
+const CLICK_DECAY_SEC = 0.008; // decay time constant
+const CLICK_BEAT = { freq: 1000, amp: 0.55 };
+const CLICK_BAR = { freq: 1600, amp: 0.9 };
+
+// beats / downbeats: seconds (downbeats are also in beats). Returns an AudioBuffer as long as the track.
+function renderClicks(beats, downbeats, duration) {
+  const length = Math.max(1, Math.ceil(duration * CLICK_RATE));
+  const out = new Float32Array(length);
+  const barStarts = new Set(downbeats.map((t) => Math.round(t * 1000)));
+  const clickLength = Math.round(CLICK_SEC * CLICK_RATE);
+  for (const t of beats) {
+    const { freq, amp } = barStarts.has(Math.round(t * 1000)) ? CLICK_BAR : CLICK_BEAT;
+    const first = Math.round(t * CLICK_RATE);
+    for (let n = 0; n < clickLength && first + n < length; n++) {
+      out[first + n] += amp * Math.sin((2 * Math.PI * freq * n) / CLICK_RATE) * Math.exp(-n / (CLICK_DECAY_SEC * CLICK_RATE));
+    }
+  }
+  const buffer = new AudioBuffer({ length, sampleRate: CLICK_RATE, numberOfChannels: 1 });
+  buffer.copyToChannel(out, 0);
+  return buffer;
+}
+
 export default {
   template: `
     <div data-audio-view style="width: 100%">
@@ -92,6 +121,17 @@ export default {
                :loading="useSynth && !hasSynth" @click="toggleSynth">
           <q-tooltip>{{ useSynth ? "Playing: synth (notes)" : "Playing: audio track" }}</q-tooltip>
         </q-btn>
+        <template v-if="metronome_enabled">
+          <q-btn round flat dense icon="av_timer" :color="useMetronome ? 'primary' : 'grey-6'"
+                 @click="toggleMetronome">
+            <q-tooltip>{{ useMetronome ? "Metronome: on (click on every beat, higher on bar starts)" : "Metronome: off" }}</q-tooltip>
+          </q-btn>
+          <div style="width: 80px">
+            <q-slider :model-value="metronomeVolume" @update:model-value="setMetronomeVolume"
+                      :min="0" :max="1" :step="0.05" :disable="!useMetronome" />
+            <q-tooltip>Metronome volume</q-tooltip>
+          </div>
+        </template>
         <q-btn round flat dense :icon="playing ? 'pause' : 'play_arrow'"
                :loading="!ready" :disable="!ready" @click="togglePlay" />
         <span>{{ format(time) }}</span>
@@ -110,6 +150,9 @@ export default {
     segments: Array, // regions after "topmost wins": [{start, end, color}], non-overlapping
     synth_enabled: Boolean, // show the audio / synth toggle
     synth_notes: Array, // flat: [start_sec, end_sec, pitch, velocity, ...], rendered for the synth
+    metronome_enabled: Boolean, // show the metronome toggle + volume
+    click_beats: Array, // seconds: a click on each
+    click_downbeats: Array, // seconds: these clicks are the higher bar-start ones
   },
   data() {
     return {
@@ -120,6 +163,8 @@ export default {
       ready: false, // audio downloaded and decoded
       useSynth: false, // play the synth buffer instead of the audio track
       hasSynth: false, // a synth buffer has been rendered
+      useMetronome: false, // play the click track along
+      metronomeVolume: 0.6,
     };
   },
   watch: {
@@ -127,12 +172,15 @@ export default {
     zoom() { this.publish(); },
     segments() { this.publish(); },
     synth_notes() { this.renderSynth(); },
+    click_beats() { this.renderMetronome(); },
+    click_downbeats() { this.renderMetronome(); },
   },
   mounted() {
     this.muted = []; // muted[channel] = true/false (not reactive: only used by the audio graph)
     this.publish();
     this.loadAudio();
     if (this.synth_enabled) this.renderSynth();
+    if (this.metronome_enabled) this.renderMetronome();
     // spacebar = play / pause, except while typing in a text field
     this.onKeyDown = (e) => {
       if (e.code !== "Space" || e.repeat) return;
@@ -182,6 +230,46 @@ export default {
       } finally {
         this.synthRendering = false;
       }
+    },
+
+    // ---------- metronome ----------
+
+    toggleMetronome() {
+      this.useMetronome = !this.useMetronome;
+      if (!this.playing) return;
+      if (this.useMetronome) this.startClicks(this.audioContext.currentTime, this.currentOffset());
+      else this.stopClicks();
+    },
+    setMetronomeVolume(value) {
+      this.metronomeVolume = value;
+      if (this.clickGain) this.clickGain.gain.setTargetAtTime(value, this.audioContext.currentTime, 0.01);
+    },
+    // render the clicks (fast: a few ms per minute of music); swapped in right away if playing
+    renderMetronome() {
+      this.clickBuffer = renderClicks(this.click_beats || [], this.click_downbeats || [], this.duration);
+      if (this.playing && this.useMetronome) this.startClicks(this.audioContext.currentTime, this.currentOffset());
+    },
+    // start the click track at `offset` seconds, at audio-clock time `when` (= the main source's start)
+    startClicks(when, offset) {
+      this.stopClicks();
+      if (!this.clickBuffer || !this.audioContext) return;
+      const ctx = this.audioContext;
+      if (!this.clickGain) {
+        this.clickGain = ctx.createGain();
+        this.clickGain.connect(ctx.destination); // not through the mute buttons: those are for the audio
+      }
+      this.clickGain.gain.value = this.metronomeVolume;
+      const source = ctx.createBufferSource();
+      source.buffer = this.clickBuffer;
+      source.connect(this.clickGain);
+      source.start(when, offset);
+      this.clickSource = source;
+    },
+    stopClicks() {
+      if (!this.clickSource) return;
+      this.clickSource.stop();
+      this.clickSource.disconnect();
+      this.clickSource = null;
     },
 
     // called from Python (AudioView.get_time): the time at the center line
@@ -309,12 +397,19 @@ export default {
           this.time = this.duration;
         }
       };
-      source.start(0, offset);
+      const when = this.audioContext.currentTime; // the clicks start at the very same moment
+      source.start(when, offset);
       this.source = source;
-      this.startedAt = this.audioContext.currentTime;
+      this.startedAt = when;
       this.startOffset = offset;
+      if (this.useMetronome) this.startClicks(when, offset);
+    },
+    // where the playing audio is now (seconds)
+    currentOffset() {
+      return this.clampTime(this.startOffset + this.audioContext.currentTime - this.startedAt);
     },
     stopSource() {
+      this.stopClicks();
       if (!this.source) return;
       const source = this.source;
       this.source = null; // set first, so its onended doesn't count as reaching the end
@@ -324,8 +419,7 @@ export default {
     // every animation frame while playing: move the time to where the audio is
     tick() {
       if (!this.playing) return;
-      const elapsed = this.audioContext.currentTime - this.startedAt;
-      this.time = this.clampTime(this.startOffset + elapsed);
+      this.time = this.currentOffset();
       this.frame = requestAnimationFrame(() => this.tick());
     },
   },

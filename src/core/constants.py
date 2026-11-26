@@ -20,3 +20,5 @@ TRACK_NOTES_FOLDER_NAME: str = "notes"  # tracks/<id>/notes/
 NOTES_RAW_FILENAME: str = "raw.npz"  # the transcription model's raw output, in notes/
 NOTES_REGIONS_FOLDER_NAME: str = "regions"  # notes/regions/<region guid>.json: each region's own notes
 NOTES_MERGED_FILENAME: str = "notes.json"  # notes/notes.json: the final, merged notes
+
+TRACK_RHYTHM_FILENAME: str = "rhythm.json"  # tracks/<id>/rhythm.json: the track's beats and bars

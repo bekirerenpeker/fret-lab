@@ -1,4 +1,4 @@
-"""Background jobs (processing a track, calculating its notes). They don't belong to a page: pages only watch them.
+"""Background jobs (processing a track, calculating its notes or rhythm). They don't belong to a page: pages only watch them.
 
 One job at a time, of any kind. A finished job stays in `jobs` (so pages can show its result)
 until it's cleared or a new job starts on that track.
@@ -11,9 +11,11 @@ from nicegui import app, background_tasks, run
 
 from core.actions.notes import calculate_raw, update_notes
 from core.actions.processing import process_track
+from core.actions.rhythm import calculate_rhythm, copy_rhythm
 from core.notes.raw import RawCancelled
 from core.processing.models import ChainConfig
 from core.processing.runner import ChainCancelled
+from core.rhythm.beats import BeatsCancelled
 
 RUNNING = "running"
 DONE = "done"
@@ -22,6 +24,14 @@ CANCELLED = "cancelled"
 
 PROCESSING = "processing"  # job kinds
 NOTES = "notes"
+RHYTHM = "rhythm"
+
+# per kind: (what the track is doing, for messages; the job's name, for status labels)
+_KIND_TEXTS = {
+    PROCESSING: ("being processed", "Processing"),
+    NOTES: ("calculating notes", "Calculating notes"),
+    RHYTHM: ("calculating rhythm", "Calculating rhythm"),
+}
 
 
 @dataclass
@@ -36,6 +46,7 @@ class Job:
     step_fraction: float = 0.0  # how far the current step is, 0..1 (only models report it)
     error: str | None = None
     new_track_names: list[str] = field(default_factory=list)
+    copied_from: str | None = None  # rhythm jobs: name of the track the rhythm is copied from
     cancel_requested: bool = False
 
     @property
@@ -47,8 +58,13 @@ class Job:
 
     @property
     def doing_text(self) -> str:
-        """What the job does, for messages: "being processed" / "calculating notes"."""
-        return "being processed" if self.kind == PROCESSING else "calculating notes"
+        """What the track is doing, for messages: "being processed" / "calculating notes" / ..."""
+        return _KIND_TEXTS[self.kind][0]
+
+    @property
+    def name(self) -> str:
+        """The job's name, for status labels: "Processing" / "Calculating notes" / ..."""
+        return _KIND_TEXTS[self.kind][1]
 
     @property
     def step_text(self) -> str:
@@ -76,7 +92,7 @@ def is_running(track_id: str) -> bool:
 
 
 def job_of_kind(track_id: str, kind: str) -> Job | None:
-    """The track's job if it is of that kind (a track has at most one job, of either kind)."""
+    """The track's job if it is of that kind (a track has at most one job, of any kind)."""
     job = jobs.get(track_id)
     return job if job is not None and job.kind == kind else None
 
@@ -103,6 +119,20 @@ def start_notes(project_folder: str, track_id: str, track_name: str) -> Job:
     job = _new_job(track_id, track_name, NOTES)
     job.step_name, job.step_index, job.step_count = "Calculating notes", 1, 1
     background_tasks.create(_run_notes(job, project_folder))
+    return job
+
+
+def start_rhythm(
+    project_folder: str, track_id: str, track_name: str, settings: dict, copy_from: tuple[str, str] | None = None
+) -> Job:
+    """Find the track's beats and bars with these settings, or copy them from copy_from = (track id, name)
+    (calculated there first with these settings if it has no rhythm yet)."""
+    job = _new_job(track_id, track_name, RHYTHM)
+    job.step_name, job.step_index, job.step_count = "Calculating rhythm", 1, 1
+    job.copied_from = copy_from[1] if copy_from else None
+    background_tasks.create(
+        _run_rhythm(job, project_folder, copy.deepcopy(settings), copy_from[0] if copy_from else None)
+    )
     return job
 
 
@@ -155,6 +185,33 @@ async def _run_notes(job: Job, project_folder: str) -> None:
     try:
         await run.io_bound(work)
     except RawCancelled:
+        job.state = CANCELLED
+    except Exception as e:
+        job.state = FAILED
+        job.error = str(e) or type(e).__name__
+    else:
+        job.state = DONE
+    _bump()
+
+
+async def _run_rhythm(job: Job, project_folder: str, settings: dict, copy_from_id: str | None) -> None:
+    def on_progress(fraction: float) -> None:
+        job.step_fraction = fraction
+
+    def should_cancel() -> bool:
+        return job.cancel_requested
+
+    def work() -> None:
+        if copy_from_id is None:
+            calculate_rhythm(project_folder, job.track_id, settings, on_progress=on_progress, should_cancel=should_cancel)
+        else:
+            copy_rhythm(
+                project_folder, copy_from_id, job.track_id, settings, on_progress=on_progress, should_cancel=should_cancel
+            )
+
+    try:
+        await run.io_bound(work)
+    except BeatsCancelled:
         job.state = CANCELLED
     except Exception as e:
         job.state = FAILED

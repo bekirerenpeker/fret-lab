@@ -5,23 +5,29 @@ from core.models.track import Track
 from gui import state
 from gui.pages.track.components.audio_tab.audio_tab import audio_tab
 from gui.pages.track.components.notes_tab.notes_tab import NotesTab
+from gui.pages.track.components.rhythm_tab.rhythm_tab import RhythmTab
 from gui.pages.track.components.track_header import track_header
 
 
-def track_tabs(track: Track) -> NotesTab:
+def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab]:
     async def tab_changed(e) -> None:
         if e.value == "Notes":
             await notes_tab.show()  # built on first open; brings the notes up to date every time
+        elif e.value == "Rhythm":
+            rhythm_tab.show()  # built on first open; shows the saved rhythm every time
 
     with ui.tabs(on_change=tab_changed).classes("w-full") as tabs:
         audio_tab_handle = ui.tab("Audio").classes("w-full")
         notes_tab_handle = ui.tab("Notes").classes("w-full")
+        rhythm_tab_handle = ui.tab("Rhythm").classes("w-full")
     with ui.tab_panels(tabs, value=audio_tab_handle).classes("w-full"):
         with ui.tab_panel(audio_tab_handle):
             audio_tab(track)
         with ui.tab_panel(notes_tab_handle):
             notes_tab = NotesTab(track)
-    return notes_tab
+        with ui.tab_panel(rhythm_tab_handle):
+            rhythm_tab = RhythmTab(track)
+    return notes_tab, rhythm_tab
 
 
 @ui.page("/track/{track_id}")
@@ -36,6 +42,10 @@ def track_details(track_id: str) -> None:
         if notes_tab.built:  # not opened yet: it calculates when it is
             await notes_tab.show()
 
-    track_header(track, on_notes_calculated=notes_calculated)
+    async def rhythm_calculated() -> None:
+        if rhythm_tab.built:  # not opened yet: it loads when it is
+            rhythm_tab.show()
+
+    track_header(track, on_notes_calculated=notes_calculated, on_rhythm_calculated=rhythm_calculated)
     ui.separator()
-    notes_tab = track_tabs(track)
+    notes_tab, rhythm_tab = track_tabs(track)

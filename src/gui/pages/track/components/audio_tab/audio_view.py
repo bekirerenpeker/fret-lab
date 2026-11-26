@@ -37,6 +37,7 @@ class AudioView(ui.element, component="audio_view.js"):
         min_visible: float = 1.0,
         regions: list[Region] | None = None,
         synth: bool = False,
+        metronome: bool = False,
     ) -> None:
         super().__init__()
         self._props["duration"] = track.audio.duration_sec
@@ -46,6 +47,9 @@ class AudioView(ui.element, component="audio_view.js"):
         self._props["audio_url"] = f"/track-audio/{track.guid}"
         self._props["synth_enabled"] = synth  # show the audio / synth toggle (notes tab)
         self._props["synth_notes"] = []
+        self._props["metronome_enabled"] = metronome  # show the metronome toggle + volume (rhythm tab)
+        self._props["click_beats"] = []
+        self._props["click_downbeats"] = []
         self.set_regions(regions or [])
 
     def set_regions(self, regions: list[Region]) -> None:
@@ -58,6 +62,11 @@ class AudioView(ui.element, component="audio_view.js"):
     def set_synth_notes(self, flat_notes: list[float]) -> None:
         """Notes for the synth, flat: [start_sec, end_sec, pitch, velocity, ...] (re-rendered in the browser)."""
         self._props["synth_notes"] = flat_notes
+
+    def set_metronome_beats(self, beats: list[float], downbeats: list[float]) -> None:
+        """Where the metronome clicks (seconds); the downbeats get the higher click (re-rendered in the browser)."""
+        self._props["click_beats"] = beats
+        self._props["click_downbeats"] = downbeats
 
     async def get_time(self) -> float:
         """The current time (seconds at the center line / playhead), asked from the browser."""

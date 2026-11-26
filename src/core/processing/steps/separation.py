@@ -16,7 +16,7 @@ import numpy as np
 import soundfile as sf
 
 from core.constants import MODELS_FOLDER
-from core.processing.models import StepOutput, ui
+from core.processing.models import StepOutput, report_step_progress, ui
 
 # The loaded model stays in memory between calls (loading takes ~20 s); only one at a time (VRAM)
 _loaded: dict = {"key": None, "separator": None, "work_dir": None}
@@ -28,10 +28,24 @@ def _remove_work_dir() -> None:
         shutil.rmtree(_loaded["work_dir"], ignore_errors=True)
 
 
-def _separator(model_file: str, overlap: int):
-    from audio_separator.separator import Separator  # heavy import (torch): only when separating
+def _tracked(iterable, *args, **kwargs):
+    """Stands in for tqdm inside audio-separator: reports progress of the model loop to the runner."""
+    total = len(iterable) if hasattr(iterable, "__len__") else 0
+    for i, value in enumerate(iterable):
+        yield value
+        if total:
+            report_step_progress((i + 1) / total)
 
-    key = (model_file, overlap)
+
+def _separator(model_file: str, overlap: int, aggression: int):
+    from audio_separator.separator import Separator  # heavy import (torch): only when separating
+    from audio_separator.separator.architectures import mdxc_separator, vr_separator
+
+    mdxc_separator.tqdm = _tracked  # the Roformer models' chunk loop (also hides its console bar)
+    # VR models have several loops and only the last does the work: no in-step progress, just hide the bars
+    vr_separator.tqdm = lambda iterable, *args, **kwargs: iterable
+
+    key = (model_file, overlap, aggression)
     if _loaded["key"] != key:
         _remove_work_dir()
         _loaded["separator"] = None  # free the old model before loading the new one
@@ -49,21 +63,38 @@ def _separator(model_file: str, overlap: int):
                 "overlap": overlap,
                 "pitch_shift": 0,
             },
+            vr_params={  # VR arch models (UVR DeEcho-DeReverb)
+                "batch_size": 1,
+                "window_size": 512,
+                "aggression": aggression,
+                "enable_tta": False,
+                "enable_post_process": False,
+                "post_process_threshold": 0.2,
+                "high_end_process": False,
+            },
         )
         separator.load_model(model_file)
         _loaded.update(key=key, separator=separator, work_dir=work_dir)
     return _loaded["separator"], _loaded["work_dir"]
 
 
-def _separate(
-    samples: np.ndarray, sample_rate: int, model_file: str, stem_names: dict[str, str], overlap: int
+def run_model(
+    samples: np.ndarray,
+    sample_rate: int,
+    model_file: str,
+    stem_names: dict[str, str],
+    overlap: int = 2,
+    aggression: int = 5,
 ) -> list[StepOutput]:
-    """Run a model; stem_names maps the model's stem name -> ours (also the output order)."""
+    """Run an audio-separator model; stem_names maps the model's stem name -> ours (also the output order).
+
+    overlap: Roformer / MDXC models. aggression: VR models. Each ignores the other.
+    """
     mono = samples.shape[1] == 1
     if mono:  # models expect stereo: duplicate going in, fold back to mono coming out
         samples = np.repeat(samples, 2, axis=1)
 
-    separator, work_dir = _separator(model_file, overlap)
+    separator, work_dir = _separator(model_file, overlap, aggression)
     name = uuid.uuid4().hex
     input_file = work_dir / f"{name}.wav"
     sf.write(input_file, samples, sample_rate, subtype="FLOAT")
@@ -90,20 +121,20 @@ def _separate(
     return outputs
 
 
-def _overlap_field(default: int):
+def overlap_field(default: int):
     return field(default=default, metadata=ui("Overlap (quality vs speed)", min=2, max=16, step=1))
 
 
 @dataclass
 class BSRoformerSWSettings:
-    overlap: int = _overlap_field(2)
+    overlap: int = overlap_field(2)
 
 
 BS_ROFORMER_SW_STEMS = ["vocals", "guitar", "bass", "drums", "piano", "other"]
 
 
 def bs_roformer_sw(samples: np.ndarray, sample_rate: int, settings: BSRoformerSWSettings) -> list[StepOutput]:
-    return _separate(
+    return run_model(
         samples,
         sample_rate,
         "BS-Roformer-SW.ckpt",
@@ -114,14 +145,14 @@ def bs_roformer_sw(samples: np.ndarray, sample_rate: int, settings: BSRoformerSW
 
 @dataclass
 class MelRoformerKimSettings:
-    overlap: int = _overlap_field(2)
+    overlap: int = overlap_field(2)
 
 
 MEL_ROFORMER_KIM_STEMS = ["vocals", "instrumental"]
 
 
 def mel_roformer_kim(samples: np.ndarray, sample_rate: int, settings: MelRoformerKimSettings) -> list[StepOutput]:
-    return _separate(
+    return run_model(
         samples,
         sample_rate,
         "vocals_mel_band_roformer.ckpt",

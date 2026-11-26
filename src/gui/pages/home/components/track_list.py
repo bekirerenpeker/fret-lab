@@ -2,7 +2,7 @@ from nicegui import ui
 
 from core.actions.track import delete_track, get_tracks_in_project, save_track_metadata
 from core.models.track import Track
-from gui import state
+from gui import jobs, state
 from gui.shared.confirm_dialog import confirm_delete
 
 
@@ -21,15 +21,36 @@ async def _rename(track: Track) -> None:
 
 
 async def _delete(track: Track) -> None:
+    if jobs.is_running(track.guid):
+        ui.notify("This track is being processed: it can't be deleted now", type="warning")
+        return
     if await confirm_delete(track.name) and state.project_folder:
         delete_track(state.project_folder, track.guid)
         track_list.refresh()
 
 
 def _open(track: Track, button: ui.button) -> None:
+    if jobs.is_running(track.guid):  # being processed: go to its running view
+        ui.navigate.to(f"/track/{track.guid}/process")
+        return
     # the track page takes a moment to build (waveform peaks): show a spinner meanwhile
     button.props("loading")
     ui.navigate.to(f"/track/{track.guid}")
+
+
+def _job_status(track: Track) -> None:
+    """Spinner + "Processing n/N" while the track is processed, a red badge if that failed."""
+    job = jobs.jobs.get(track.guid)
+    if job is None:
+        return
+    if job.state == jobs.RUNNING:
+        ui.spinner(size="sm")
+        ui.label().classes("text-sm text-grey-7").bind_text_from(
+            job, "step_index", backward=lambda _: f"Processing {job.step_index}/{job.step_count}"
+        )
+    elif job.state == jobs.FAILED:
+        with ui.badge("Processing failed", color="negative"):
+            ui.tooltip(job.error or "")
 
 
 @ui.refreshable
@@ -39,13 +60,16 @@ def track_card(track: Track) -> None:
         ui.row().classes("w-full items-center"),
     ):
         ui.label(track.name).classes("text-lg font-bold")
+        _job_status(track)
         ui.space()
         ui.button(icon="edit", on_click=lambda: _rename(track)).props(
             "flat round dense"
         )
-        ui.button(icon="delete", on_click=lambda: _delete(track)).props(
+        delete_button = ui.button(icon="delete", on_click=lambda: _delete(track)).props(
             "flat round dense"
         )
+        if jobs.is_running(track.guid):
+            delete_button.disable()
         open_button = ui.button(icon="arrow_forward").props("flat round dense")
         open_button.on_click(lambda: _open(track, open_button))
 

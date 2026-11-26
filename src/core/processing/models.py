@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,6 +23,19 @@ def ui(
 ) -> dict[str, Any]:
     """UI description of a settings field: field(default=..., metadata=ui(label=...))."""
     return {"ui": {"label": label, "min": min, "max": max, "step": step, "choices": choices}}
+
+
+StepProgressFn = Callable[[float], None]  # fraction 0..1 of the current step
+
+# set by the runner while a step runs; long steps report how far along they are through it
+_step_progress: ContextVar[StepProgressFn | None] = ContextVar("step_progress", default=None)
+
+
+def report_step_progress(fraction: float) -> None:
+    """Called from inside a long step (e.g. a model) to say how far it is, 0..1."""
+    callback = _step_progress.get()
+    if callback:
+        callback(fraction)
 
 
 @dataclass
@@ -49,6 +63,7 @@ class StepDef:
     settings: type  # the step's settings dataclass
     run: StepFn
     outputs: list[str] = field(default_factory=list)  # labels of a splitting step / stems of a separator; empty = 1→1
+    description: str = ""  # shown on the card when this option is picked
 
 
 @dataclass
@@ -60,6 +75,14 @@ class SlotDef:
     section: str  # BEFORE | SEPARATION | PER_STEM
     options: list[StepDef]
     pick_one: bool = False  # True: the user picks one of the options. False: a single step
+    description: str = ""  # what the card does, shown on the card
+
+    def option(self, step_id: str | None) -> StepDef | None:
+        """The option with this id, else the first one (None if the slot has no steps yet)."""
+        for step in self.options:
+            if step.id == step_id:
+                return step
+        return self.options[0] if self.options else None
 
 
 # ----- saved chain config (processing.json) -----

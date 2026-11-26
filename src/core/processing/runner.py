@@ -23,6 +23,8 @@ from core.processing.models import (
     SlotConfig,
     SlotDef,
     StepDef,
+    StepProgressFn,
+    _step_progress,
 )
 from core.processing.registry import SLOTS
 from core.serialize import class_from_dict
@@ -48,12 +50,7 @@ Stage = tuple[StepDef, SlotConfig]  # an enabled step with its config
 
 def _chosen_step(slot: SlotDef, config: SlotConfig) -> StepDef | None:
     """The step a slot runs, or None if it's disabled / has nothing to run."""
-    if not config.enabled or not slot.options:
-        return None
-    for step in slot.options:
-        if step.id == config.choice:
-            return step
-    return slot.options[0]
+    return slot.option(config.choice) if config.enabled else None
 
 
 def _kept_outputs(step: StepDef, config: SlotConfig) -> list[str]:
@@ -78,13 +75,15 @@ def run_chain(
     *,
     on_progress: ProgressFn | None = None,
     should_cancel: CancelFn | None = None,
+    on_step_progress: StepProgressFn | None = None,
     target: PreviewTarget | None = None,
     slots: list[SlotDef] = SLOTS,
 ) -> dict[str, list[AudioItem]]:
     """Run the chain. Returns stem -> final items (stem "mix" if there's no separation).
 
     samples: (frames, channels). Raises ChainCancelled if should_cancel() turns True
-    (checked before every step).
+    (checked before every step). on_step_progress gets 0..1 within the current step
+    (only from steps that report it, like the separation models).
     """
     # ----- which slots run (cut after the target slot for previews) -----
     if target:
@@ -133,6 +132,8 @@ def run_chain(
             if should_cancel and should_cancel():
                 raise ChainCancelled()
             index += 1
+            if on_step_progress:
+                on_step_progress(0.0)
             if on_progress:
                 on_progress(", ".join([step.name, *item.labels]), index, count)
             for output in step.run(item.samples, item.sample_rate, settings):
@@ -147,18 +148,22 @@ def run_chain(
     samples = resample(samples.astype(np.float32, copy=False), sample_rate, PROCESSING_SAMPLE_RATE)
     items = [AudioItem(samples, PROCESSING_SAMPLE_RATE)]
 
-    for stage in before:
-        items = apply(stage, items)
+    token = _step_progress.set(on_step_progress)  # lets long steps report progress within the step
+    try:
+        for stage in before:
+            items = apply(stage, items)
 
-    if separation:
-        separated = apply(separation, items)
-        groups = {stem: [item for item in separated if item.labels[-1] == stem] for stem in stems}
-    else:
-        groups = {stem: items for stem in stems}  # just "mix" (or nothing if a preview targets another stem)
+        if separation:
+            separated = apply(separation, items)
+            groups = {stem: [item for item in separated if item.labels[-1] == stem] for stem in stems}
+        else:
+            groups = {stem: items for stem in stems}  # just "mix" (or nothing if a preview targets another stem)
 
-    for stem, stages in stem_stages.items():
-        for stage in stages:
-            groups[stem] = apply(stage, groups[stem])
+        for stem, stages in stem_stages.items():
+            for stage in stages:
+                groups[stem] = apply(stage, groups[stem])
+    finally:
+        _step_progress.reset(token)
 
     if not any(groups.values()):
         raise ValueError("Every output was discarded, nothing is left")

@@ -11,4 +11,4 @@ def track_header(track: Track) -> None:
         ui.label(track.name).classes("text-2xl font-bold")
         ui.space()  # pushes the menu to the far right
         with ui.button(icon="menu").props("flat"), ui.menu():
-            pass  # track actions go here later
+            ui.menu_item("Process audio…", on_click=lambda: ui.navigate.to(f"/track/{track.guid}/process"))

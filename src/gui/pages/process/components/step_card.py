@@ -1,0 +1,110 @@
+from collections.abc import Callable
+
+from nicegui import ui
+
+from core.processing.models import SlotConfig, SlotDef, StepDef
+from gui.pages.process.components.preview_row import PreviewContext, PreviewRow
+from gui.pages.process.components.settings_form import settings_form
+
+
+class StepCard(ui.card):
+    """One slot of the chain: enable switch, option dropdown, settings, discard checkboxes.
+
+    Changes are written into slot_config, then on_change() is called (the page saves).
+    """
+
+    def __init__(
+        self,
+        slot: SlotDef,
+        slot_config: SlotConfig,
+        on_change: Callable[[], None],
+        preview: PreviewContext | None = None,
+    ) -> None:
+        super().__init__()
+        self.props("bordered").classes("w-full")
+        self.slot_def = slot
+        self.config = slot_config
+        self.on_change = on_change
+        self.preview = preview
+        with self:
+            self._render()
+
+    def _changed(self, rerender: bool = False) -> None:
+        if rerender:
+            self._render.refresh()
+        self.on_change()
+
+    def _set_enabled(self, enabled: bool) -> None:
+        self.config.enabled = enabled
+        self._changed(rerender=True)
+
+    def _set_choice(self, step_id: str) -> None:
+        self.config.choice = step_id
+        self._changed(rerender=True)
+
+    def _set_settings(self, step: StepDef, values: dict) -> None:
+        self.config.settings[step.id] = values
+        self._changed()
+
+    def _set_kept(self, output: str, kept: bool) -> None:
+        if kept:
+            self.config.discarded = [o for o in self.config.discarded if o != output]
+        elif output not in self.config.discarded:
+            self.config.discarded.append(output)
+        self._changed(rerender=True)  # re-check which box is the last one left
+
+    @ui.refreshable_method
+    def _render(self) -> None:
+        slot = self.slot_def
+        step = slot.option(self.config.choice)
+
+        with ui.row().classes("w-full items-center no-wrap"):
+            ui.label(slot.name).classes("text-lg font-bold")
+            if step is None:
+                ui.badge("Coming later").props("outline color=grey")
+            ui.space()
+            switch = ui.switch(
+                value=self.config.enabled and step is not None,
+                on_change=lambda e: self._set_enabled(e.value),
+            )
+            if step is None:
+                switch.disable()
+        ui.label(slot.description).classes("text-sm text-grey-7")
+
+        if step is None:
+            return
+
+        body = ui.column().classes("w-full gap-3")
+        if not self.config.enabled:
+            body.classes("opacity-50")  # still editable, just shows it won't run
+        with body:
+            if slot.pick_one:
+                ui.select(
+                    {option.id: option.name for option in slot.options},
+                    value=step.id,
+                    on_change=lambda e: self._set_choice(e.value),
+                ).classes("w-96")
+                if step.description:
+                    ui.label(step.description).classes("text-sm")
+
+            settings_form(
+                step.settings,
+                self.config.settings.get(step.id, {}),
+                on_change=lambda values: self._set_settings(step, values),
+            )
+
+            if step.outputs:
+                kept = [o for o in step.outputs if o not in self.config.discarded]
+                with ui.row().classes("items-center gap-1"):
+                    ui.label("Keep:").classes("text-sm mr-2")
+                    for output in step.outputs:
+                        checkbox = ui.checkbox(
+                            output,
+                            value=output in kept,
+                            on_change=lambda e, output=output: self._set_kept(output, e.value),
+                        )
+                        if kept == [output]:
+                            checkbox.disable()  # the last remaining output can't be dropped
+
+        if self.preview:
+            PreviewRow(slot.id, self.preview, enabled=self.config.enabled)

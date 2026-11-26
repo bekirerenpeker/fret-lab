@@ -1,3 +1,4 @@
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -5,6 +6,7 @@ from pathlib import Path
 import imageio_ffmpeg
 import numpy as np
 import soundfile as sf
+from scipy.signal import resample_poly
 
 # On Windows, keep ffmpeg from flashing a console window when the GUI runs it
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
@@ -61,3 +63,11 @@ def compute_peaks(
     all_mins = np.concatenate(mins)
     all_maxs = np.concatenate(maxs)
     return [(all_mins[:, c], all_maxs[:, c]) for c in range(info.channels)]
+
+
+def resample(samples: np.ndarray, from_rate: int, to_rate: int) -> np.ndarray:
+    """Resample (frames, channels) audio to another sample rate. No-op if the rates match."""
+    if from_rate == to_rate:
+        return samples
+    g = math.gcd(from_rate, to_rate)
+    return resample_poly(samples, to_rate // g, from_rate // g, axis=0).astype(np.float32)

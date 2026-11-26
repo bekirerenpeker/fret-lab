@@ -6,3 +6,5 @@ TRACK_METADATA_FILENAME: str = "track.json"
 TRACK_AUDIO_FILENAME: str = "audio.wav"
 
 TRACK_REGIONS_FILENAME: str = "regions.json"
+
+PROCESSING_SAMPLE_RATE: int = 44100  # everything in the processing chain runs at this rate

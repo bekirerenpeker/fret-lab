@@ -24,6 +24,21 @@ class NoteSettings:
             ),
         ),
     )
+    split_threshold: float = field(
+        default=0.0,
+        metadata=ui(
+            "Split threshold (0 = off)",
+            min=0.0,
+            max=0.95,
+            step=0.05,
+            help=(
+                "Cuts a note where the same pitch is plucked again, if that re-pluck's start is at least "
+                "this sure. It only splits notes that are already there, never adds new ones elsewhere. "
+                "Fixes fast repeated notes that merged into one long note. Keep it below the onset "
+                "threshold (0.2-0.3 is a good start); lower splits more, also at false starts."
+            ),
+        ),
+    )
     frame_threshold: float = field(
         default=0.3,
         metadata=ui(
@@ -35,6 +50,20 @@ class NoteSettings:
                 "How sure the model must be that a note is STILL SOUNDING: decides where notes end. "
                 "Lower: longer notes, ringing strings and reverb tails are kept (can merge into one long note). "
                 "Higher: shorter, cleaner notes, but long notes may end too early or break into pieces."
+            ),
+        ),
+    )
+    gap_tolerance_ms: int = field(
+        default=128,
+        metadata=ui(
+            "Gap tolerance (ms)",
+            min=12,
+            max=300,
+            step=2,
+            help=(
+                "How long the sound may drop below the frame threshold before a note counts as ended. "
+                "A note keeps going through shorter dips. Lower (30-50): fast notes stop bridging into "
+                "each other, but ringing notes may break up. 128 is Basic Pitch's own value."
             ),
         ),
     )
@@ -90,6 +119,28 @@ class NoteSettings:
                 "(hammer-ons, pull-offs, slides) that have no new pick attack. "
                 "It also adds many false notes from ringing strings and overtones, so it's off by default: "
                 "turn it on for slow, legato parts where notes are missing."
+            ),
+        ),
+    )
+    inferred_onsets: bool = field(
+        default=True,
+        metadata=ui(
+            "Inferred onsets",
+            help=(
+                "Besides the model's own start signal, also treats a sudden jump in loudness of a pitch as "
+                "a note start. Helps catch re-plucks and notes the model was unsure about; turn it off for "
+                "stricter starts (fewer false notes, but some real ones may merge or go missing)."
+            ),
+        ),
+    )
+    block_neighbors: bool = field(
+        default=True,
+        metadata=ui(
+            "Block neighbor semitones",
+            help=(
+                "While a note sounds, the semitones directly above and below it can't start their own note. "
+                "Stops one note showing up as a cluster of neighbouring pitches. Turn it off for trills or "
+                "close chromatic notes played together, which it can hide."
             ),
         ),
     )

@@ -44,7 +44,20 @@ def dereverb_roformer(samples: np.ndarray, sample_rate: int, settings: DereverbR
 
 @dataclass
 class UVRDeEchoDeReverbSettings:
-    aggression: int = field(default=5, metadata=ui("Aggression (how hard it removes)", min=0, max=50, step=1))
+    aggression: int = field(
+        default=5,
+        metadata=ui(
+            "Aggression (how hard it removes)",
+            min=0,
+            max=50,
+            step=1,
+            help=(
+                "How strongly echo and reverb are removed. Higher removes more, but starts eating into "
+                "the guitar's own sound and note tails. 5-10 is gentle; try 20 or more for very echoey "
+                "recordings and check with a preview."
+            ),
+        ),
+    )
 
 
 def uvr_deecho_dereverb(

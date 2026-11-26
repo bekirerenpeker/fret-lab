@@ -122,7 +122,20 @@ def run_model(
 
 
 def overlap_field(default: int):
-    return field(default=default, metadata=ui("Overlap (quality vs speed)", min=2, max=16, step=1))
+    return field(
+        default=default,
+        metadata=ui(
+            "Overlap (quality vs speed)",
+            min=2,
+            max=16,
+            step=1,
+            help=(
+                "How much the chunks the model works on overlap. Higher: slightly cleaner, fewer glitches "
+                "where chunks meet, but slower (8 takes about 4x as long as 2). 2 is nearly as good for "
+                "finding notes; raise it for a final, careful run."
+            ),
+        ),
+    )
 
 
 @dataclass

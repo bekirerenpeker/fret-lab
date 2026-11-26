@@ -33,8 +33,22 @@ def clip_window(settings: "ClipSettings") -> tuple[float, float | None]:
 
 @dataclass
 class ClipSettings:
-    start: str = field(default="0:00.000", metadata=ui("Start (m:ss.sss)"))
-    end: str = field(default="", metadata=ui("End (m:ss.sss, empty = until the end)"))
+    start: str = field(
+        default="0:00.000",
+        metadata=ui(
+            "Start (m:ss.sss)",
+            help="Where the kept part starts: 1:23.500, :30 (30 s) or plain seconds like 75.5. "
+            "Find the spot with the player above.",
+        ),
+    )
+    end: str = field(
+        default="",
+        metadata=ui(
+            "End (m:ss.sss, empty = until the end)",
+            help="Where the kept part ends, written the same way. Leave it empty to keep everything "
+            "until the end of the song.",
+        ),
+    )
 
 
 def clip(samples: np.ndarray, sample_rate: int, settings: ClipSettings) -> list[StepOutput]:

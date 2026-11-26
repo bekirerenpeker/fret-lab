@@ -75,7 +75,7 @@ def process_page(track_id: str) -> None:
 
     def run_clicked() -> None:
         try:
-            jobs.start_job(project_folder, track_id, track.name, config)
+            jobs.start_processing(project_folder, track_id, track.name, config)
         except RuntimeError as e:
             ui.notify(str(e), type="warning")
         content.refresh()
@@ -86,7 +86,7 @@ def process_page(track_id: str) -> None:
     def content() -> None:
         nonlocal seen_version
         seen_version = jobs.version
-        job = jobs.jobs.get(track_id)
+        job = jobs.job_of_kind(track_id, jobs.PROCESSING)  # a notes job of this track isn't shown here
         if job and job.state == jobs.RUNNING:
             running_view(job)
         elif job:

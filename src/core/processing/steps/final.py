@@ -11,8 +11,32 @@ def _db_to_gain(db: float) -> float:
 
 @dataclass
 class NoiseGateSettings:
-    threshold_db: float = field(default=-50.0, metadata=ui("Threshold (dB)", min=-90, max=0, step=1))
-    release_ms: float = field(default=100.0, metadata=ui("Release (ms)", min=1, max=1000, step=1))
+    threshold_db: float = field(
+        default=-50.0,
+        metadata=ui(
+            "Threshold (dB)",
+            min=-90,
+            max=0,
+            step=1,
+            help=(
+                "Anything quieter than this is silenced. Higher (e.g. -40): removes more hiss and bleed, "
+                "but can cut soft notes and the ends of notes. Lower (e.g. -60): only removes near-silence."
+            ),
+        ),
+    )
+    release_ms: float = field(
+        default=100.0,
+        metadata=ui(
+            "Release (ms)",
+            min=1,
+            max=1000,
+            step=1,
+            help=(
+                "How long the gate takes to fade out once the sound drops below the threshold. "
+                "Longer keeps natural note tails; shorter cuts bleed more tightly but can chop notes."
+            ),
+        ),
+    )
 
 
 def noise_gate(samples: np.ndarray, sample_rate: int, settings: NoiseGateSettings) -> list[StepOutput]:
@@ -33,7 +57,19 @@ def noise_gate(samples: np.ndarray, sample_rate: int, settings: NoiseGateSetting
 
 @dataclass
 class NormalizeSettings:
-    peak_db: float = field(default=-1.0, metadata=ui("Peak (dB)", min=-30, max=0, step=0.5))
+    peak_db: float = field(
+        default=-1.0,
+        metadata=ui(
+            "Peak (dB)",
+            min=-30,
+            max=0,
+            step=0.5,
+            help=(
+                "The loudest moment of the track ends up at this level. -1 dB leaves a little headroom; "
+                "lower values make the whole track quieter. Only the volume changes, not the sound."
+            ),
+        ),
+    )
 
 
 def normalize(samples: np.ndarray, sample_rate: int, settings: NormalizeSettings) -> list[StepOutput]:

@@ -41,6 +41,10 @@ SLOTS: list[SlotDef] = [
         "clip",
         "Clip",
         BEFORE,
+        tip=(
+            "Turn on to work on one section only: faster tries, or skipping a long intro / outro. Leave "
+            "off to process the whole song."
+        ),
         description=(
             "Keeps only part of the song, from start to end (pick the times with the player above). "
             "Runs first, so every other step only works on that part, which also makes them faster. "
@@ -52,6 +56,11 @@ SLOTS: list[SlotDef] = [
         "channel_mode",
         "Channel mode",
         BEFORE,
+        tip=(
+            "Turn on when the stereo mix pans instruments apart (many old flamenco records: voice on one "
+            "side, guitar on the other): splitting first can beat AI separation. Leave off for normal "
+            "modern mixes."
+        ),
         pick_one=True,
         description="Splits or merges the stereo channels before anything else. Instant.",
         options=[
@@ -95,6 +104,10 @@ SLOTS: list[SlotDef] = [
         "crowd_removal",
         "Crowd removal",
         BEFORE,
+        tip=(
+            "Turn on only for live recordings with audience noise. On studio recordings it costs time and "
+            "changes almost nothing."
+        ),
         description=(
             "Removes audience noise (applause, cheering, talking) from live recordings. "
             "Runs once on the whole mix, before separation."
@@ -118,6 +131,10 @@ SLOTS: list[SlotDef] = [
         "separation",
         "Separation",
         SEPARATION,
+        tip=(
+            "Turn on when the guitar plays together with voice or other instruments. Leave off for solo "
+            "guitar recordings: there it can only lose a bit of the guitar."
+        ),
         pick_one=True,
         description=(
             "Splits the audio into instrument stems with an AI model (runs on the GPU). "
@@ -157,6 +174,10 @@ SLOTS: list[SlotDef] = [
         "dereverb",
         "Dereverb",
         PER_STEM,
+        tip=(
+            "Turn on for roomy or echoey recordings where notes smear into each other. Leave off for dry, "
+            "close recordings. Always check with a preview: it can make the guitar sound thin."
+        ),
         pick_one=True,
         description=(
             "Removes room reverb and echo, so notes sound dry and their starts and ends are "
@@ -192,6 +213,10 @@ SLOTS: list[SlotDef] = [
         "noise_bleed",
         "Noise / bleed",
         PER_STEM,
+        tip=(
+            "Turn on for hissy or old recordings, or when the separated stem still has bits of voice or "
+            "other instruments in it. Leave off if the stem already sounds clean."
+        ),
         pick_one=True,
         description=(
             "Removes hiss and noise (old recordings), or leftover bits of other instruments "
@@ -225,6 +250,10 @@ SLOTS: list[SlotDef] = [
         "noise_gate",
         "Noise gate",
         PER_STEM,
+        tip=(
+            "Turn on to silence low hiss or bleed between phrases, so it isn't picked up as notes. Leave "
+            "off for soft, quiet playing: the gate can cut soft notes."
+        ),
         description=(
             "Silences everything quieter than the threshold, then fades out over the release "
             "time so notes aren't cut off. Good for cleaning quiet bleed or hiss between "
@@ -236,6 +265,10 @@ SLOTS: list[SlotDef] = [
         "normalize",
         "Normalize",
         PER_STEM,
+        tip=(
+            "Turn on so every result track ends up at a similar loudness (easier to compare and listen "
+            "to). Only the volume changes, not the sound or the notes."
+        ),
         description=(
             "Turns the stem up or down so its loudest peak hits the target level, so every "
             "track ends up at a similar volume. Always runs last. Instant."

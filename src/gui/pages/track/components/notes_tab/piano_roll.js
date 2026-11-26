@@ -1,0 +1,200 @@
+// Piano roll: the notes as bars (time left to right, pitch bottom to top), keys on the left.
+// Lives inside an AudioView (audio_view.js) and follows its "viewchange" event like the
+// waveforms do, so it pans / zooms with them without a round trip to Python.
+// Its time area lines up exactly with the waveform canvases below it (measured), and the
+// strip left of it (where the lanes have their mute buttons) shows the keys.
+const BLACK_KEYS = new Set([1, 3, 6, 8, 10]); // pitch classes of the black keys (C = 0)
+const MIN_SPAN = 12; // show at least an octave
+const MARGIN = 2; // extra semitones above / below the notes found
+
+export default {
+  template: `
+    <div ref="box" :style="{ position: 'relative', width: '100%', minWidth: 0, height: height + 'px' }">
+      <canvas ref="canvas" style="position: absolute; inset: 0; width: 100%; height: 100%"></canvas>
+    </div>
+  `,
+  props: {
+    notes: Array, // flat: [start_sec, end_sec, pitch, velocity, start_sec, ...]
+    duration: Number, // seconds
+    height: Number, // pixels
+  },
+  data() {
+    return { viewTime: 0, viewZoom: 1, viewSegments: [] };
+  },
+  watch: {
+    notes() { this.fitPitchRange(); this.draw(); },
+    height() { this.$nextTick(this.draw); },
+  },
+  mounted() {
+    this.fitPitchRange();
+    this.host = this.$el.closest("[data-audio-view]");
+    if (this.host) {
+      this.onView = (e) => {
+        this.viewTime = e.detail.time;
+        this.viewZoom = e.detail.zoom;
+        this.viewSegments = e.detail.segments;
+        this.draw();
+      };
+      this.host.addEventListener("viewchange", this.onView);
+      if (this.host.audioView) {
+        this.viewTime = this.host.audioView.time;
+        this.viewZoom = this.host.audioView.zoom;
+        this.viewSegments = this.host.audioView.segments;
+      }
+      // the waveforms can move (layout changes): redraw so the time area stays aligned
+      this.resizeObserver = new ResizeObserver(() => this.draw());
+      this.resizeObserver.observe(this.host);
+    } else {
+      this.resizeObserver = new ResizeObserver(() => this.draw());
+    }
+    this.resizeObserver.observe(this.$refs.box);
+    this.draw();
+  },
+  unmounted() {
+    this.resizeObserver.disconnect();
+    if (this.host) this.host.removeEventListener("viewchange", this.onView);
+  },
+  methods: {
+    // lowest / highest pitch shown: the notes found + a margin
+    fitPitchRange() {
+      const notes = this.notes || [];
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let i = 2; i < notes.length; i += 4) {
+        lo = Math.min(lo, notes[i]);
+        hi = Math.max(hi, notes[i]);
+      }
+      if (lo === Infinity) { lo = 40; hi = 76; } // no notes: guitar range (E2..E5)
+      lo -= MARGIN;
+      hi += MARGIN;
+      const missing = MIN_SPAN - (hi - lo);
+      if (missing > 0) { lo -= Math.floor(missing / 2); hi += Math.ceil(missing / 2); }
+      this.lowPitch = lo;
+      this.highPitch = hi;
+    },
+    // [left x, width] of the time area: where the waveforms below are drawn
+    timeArea(width) {
+      const wave = this.host && this.host.querySelector("[data-waveform] canvas");
+      if (wave) {
+        const own = this.$refs.canvas.getBoundingClientRect();
+        const r = wave.getBoundingClientRect();
+        if (r.width > 0) return [r.left - own.left, r.width];
+      }
+      return [40, width - 40];
+    },
+    draw() {
+      const canvas = this.$refs.canvas;
+      if (!canvas) return;
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (width === 0 || height === 0) return; // not visible yet (e.g. inside a hidden tab)
+
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      if (!this.duration) return;
+
+      const [x0, areaWidth] = this.timeArea(width);
+      const lo = this.lowPitch;
+      const hi = this.highPitch;
+      const rowHeight = height / (hi - lo + 1);
+      const rowY = (pitch) => (hi - pitch) * rowHeight;
+      const color = getComputedStyle(document.body).getPropertyValue("--q-primary").trim() || "#1976d2";
+
+      // ----- keys (left strip) -----
+      const keysWidth = Math.max(0, x0 - 4);
+      if (keysWidth > 0) {
+        ctx.font = `${Math.min(10, Math.max(7, rowHeight - 1))}px sans-serif`;
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#fafafa"; // white keys
+        ctx.fillRect(0, 0, keysWidth, height);
+        for (let p = lo; p <= hi; p++) {
+          const pitchClass = ((p % 12) + 12) % 12;
+          if (BLACK_KEYS.has(pitchClass)) { // black keys: shorter, like on a real keyboard
+            ctx.fillStyle = "#424242";
+            ctx.fillRect(0, rowY(p), keysWidth * 0.6, rowHeight);
+          } else if (pitchClass === 0 || pitchClass === 5) { // border under C and F (no black key between)
+            ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+            ctx.fillRect(0, rowY(p) + rowHeight - 0.5, keysWidth, 0.5);
+          }
+          if (pitchClass === 0 && rowHeight >= 6) { // label every C: C2, C3, ...
+            ctx.fillStyle = "#616161";
+            ctx.textAlign = "right";
+            ctx.fillText(`C${p / 12 - 1}`, keysWidth - 2, rowY(p) + rowHeight / 2);
+            ctx.textAlign = "left";
+          }
+        }
+        ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+        ctx.fillRect(keysWidth - 1, 0, 1, height);
+      }
+
+      // ----- time area -----
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, 0, areaWidth, height);
+      ctx.clip();
+
+      const visible = this.duration / this.viewZoom; // seconds across the width
+      const start = this.viewTime - visible / 2; // seconds at the left edge (can be < 0)
+      const secPerPx = visible / areaWidth;
+      const toX = (t) => x0 + (t - start) / secPerPx;
+
+      // rows: black-key rows a bit darker, a line under every B (octave border)
+      for (let p = lo; p <= hi; p++) {
+        if (BLACK_KEYS.has(((p % 12) + 12) % 12)) {
+          ctx.fillStyle = "rgba(128, 128, 128, 0.10)";
+          ctx.fillRect(x0, rowY(p), areaWidth, rowHeight);
+        }
+        if (p % 12 === 0) {
+          ctx.fillStyle = "rgba(128, 128, 128, 0.35)";
+          ctx.fillRect(x0, rowY(p) + rowHeight - 1, areaWidth, 1);
+        }
+      }
+
+      // before the start / after the end of the track
+      ctx.fillStyle = "rgba(128, 128, 128, 0.15)";
+      const songStartX = toX(0);
+      const songEndX = toX(this.duration);
+      if (songStartX > x0) ctx.fillRect(x0, 0, songStartX - x0, height);
+      if (songEndX < x0 + areaWidth) ctx.fillRect(songEndX, 0, x0 + areaWidth - songEndX, height);
+
+      // region tint (same "topmost wins" pieces as the waveforms)
+      ctx.globalAlpha = 0.15;
+      for (const segment of this.viewSegments || []) {
+        const a = Math.max(x0, Math.round(toX(segment.start)));
+        const b = Math.min(x0 + areaWidth, Math.round(toX(segment.end)));
+        if (b <= a) continue;
+        ctx.fillStyle = segment.color;
+        ctx.fillRect(a, 0, b - a, height);
+      }
+      ctx.globalAlpha = 1;
+
+      // notes
+      const notes = this.notes || [];
+      const tFirst = start;
+      const tLast = start + visible;
+      ctx.fillStyle = color;
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.lineWidth = 1;
+      const barHeight = Math.max(1, rowHeight - 2);
+      for (let i = 0; i < notes.length; i += 4) {
+        const s = notes[i];
+        const e = notes[i + 1];
+        if (e < tFirst || s > tLast) continue;
+        const x = toX(s);
+        const w = Math.max(2, (e - s) / secPerPx);
+        const y = rowY(notes[i + 2]) + (rowHeight - barHeight) / 2;
+        ctx.fillRect(x, y, w, barHeight);
+        if (w > 4 && barHeight > 4) ctx.strokeRect(x + 0.5, y + 0.5, w - 1, barHeight - 1);
+      }
+
+      // playhead: the current time is always at the center
+      ctx.fillStyle = "#e53935";
+      ctx.fillRect(Math.round(x0 + areaWidth / 2), 0, 2, height);
+      ctx.restore();
+    },
+  },
+};

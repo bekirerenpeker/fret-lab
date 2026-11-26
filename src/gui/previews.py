@@ -40,12 +40,13 @@ def _preview_audio(name: str, file: str) -> FileResponse:
 async def calculate(
     project_folder: str, track_id: str, config: ChainConfig, slot_id: str, stem: str | None, center_sec: float
 ) -> list[PreviewOutput]:
-    """Raises RuntimeError if another preview or a processing job is running."""
+    """Raises RuntimeError if another preview or a job is running."""
     global busy, _calculations
     if busy:
         raise RuntimeError("Another preview is being calculated")
-    if jobs.running_job():
-        raise RuntimeError("Previews are off while a track is being processed")
+    other = jobs.running_job()
+    if other:
+        raise RuntimeError(f'Previews are off while "{other.track_name}" is {other.doing_text}')
     busy = True
     name = f"{track_id}_{slot_id}_{stem or 'all'}"
     try:

@@ -4,6 +4,7 @@ from nicegui import ui
 
 from gui import jobs
 from gui.jobs import CANCELLED, DONE, FAILED, Job
+from gui.shared.confirm_dialog import confirm_cancel
 
 
 def _cancel(job: Job, button: ui.button) -> None:
@@ -13,12 +14,9 @@ def _cancel(job: Job, button: ui.button) -> None:
 
 
 async def _confirm_cancel(job: Job, button: ui.button) -> None:
-    with ui.dialog() as dialog, ui.card():
-        ui.label("Cancel processing? Nothing will be written.")
-        with ui.row().classes("w-full justify-end"):
-            ui.button("Keep processing", on_click=lambda: dialog.submit(False)).props("flat")
-            ui.button("Cancel processing", color="negative", on_click=lambda: dialog.submit(True))
-    confirmed = bool(await dialog)  # None (clicked outside) counts as keep processing
+    confirmed = await confirm_cancel(
+        "Cancel processing? Nothing will be written.", "Keep processing", "Cancel processing"
+    )
     if confirmed and job.state == jobs.RUNNING:  # it may have finished while the dialog was open
         _cancel(job, button)
 

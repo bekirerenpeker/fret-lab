@@ -60,6 +60,11 @@ class RegionsSidebar:
     # ---------- saving ----------
 
     def _save(self) -> None:
+        # settings of other systems (e.g. note settings, edited in the notes tab) may be newer
+        # on disk than in this list: take them from there, so saving here never undoes them
+        on_disk = {r.guid: r.settings for r in get_regions(self.track, self.project_folder)}
+        for region in self.regions:
+            region.settings = on_disk.get(region.guid, region.settings)
         save_regions(self.track, self.project_folder, self.regions)
         self.on_change(self.regions)
 

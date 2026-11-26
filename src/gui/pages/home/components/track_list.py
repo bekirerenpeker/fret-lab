@@ -22,7 +22,8 @@ async def _rename(track: Track) -> None:
 
 async def _delete(track: Track) -> None:
     if jobs.is_running(track.guid):
-        ui.notify("This track is being processed: it can't be deleted now", type="warning")
+        doing = jobs.jobs[track.guid].doing_text
+        ui.notify(f"This track is {doing}: it can't be deleted now", type="warning")
         return
     if await confirm_delete(track.name) and state.project_folder:
         delete_track(state.project_folder, track.guid)
@@ -30,7 +31,8 @@ async def _delete(track: Track) -> None:
 
 
 def _open(track: Track, button: ui.button) -> None:
-    if jobs.is_running(track.guid):  # being processed: go to its running view
+    job = jobs.job_of_kind(track.guid, jobs.PROCESSING)
+    if job and job.state == jobs.RUNNING:  # being processed: go to its running view
         ui.navigate.to(f"/track/{track.guid}/process")
         return
     # the track page takes a moment to build (waveform peaks): show a spinner meanwhile
@@ -39,17 +41,21 @@ def _open(track: Track, button: ui.button) -> None:
 
 
 def _job_status(track: Track) -> None:
-    """Spinner + "Processing n/N" while the track is processed, a red badge if that failed."""
+    """Spinner + "Processing n/N" / "Calculating notes…" while a job runs, a red badge if it failed."""
     job = jobs.jobs.get(track.guid)
     if job is None:
         return
-    if job.state == jobs.RUNNING:
+    if job.state == jobs.RUNNING and job.kind == jobs.NOTES:
+        ui.spinner(size="sm")
+        ui.label("Calculating notes…").classes("text-sm text-grey-7")
+    elif job.state == jobs.RUNNING:
         ui.spinner(size="sm")
         ui.label().classes("text-sm text-grey-7").bind_text_from(
             job, "step_index", backward=lambda _: f"Processing {job.step_index}/{job.step_count}"
         )
     elif job.state == jobs.FAILED:
-        with ui.badge("Processing failed", color="negative"):
+        failed = "Processing failed" if job.kind == jobs.PROCESSING else "Calculating notes failed"
+        with ui.badge(failed, color="negative"):
             ui.tooltip(job.error or "")
 
 

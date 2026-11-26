@@ -4,18 +4,24 @@ from core.actions.track import load_track_metadata, track_exists
 from core.models.track import Track
 from gui import state
 from gui.pages.track.components.audio_tab.audio_tab import audio_tab
+from gui.pages.track.components.notes_tab.notes_tab import NotesTab
 from gui.pages.track.components.track_header import track_header
 
 
-def track_tabs(track: Track) -> None:
-    with ui.tabs().classes("w-full") as tabs:
+def track_tabs(track: Track) -> NotesTab:
+    async def tab_changed(e) -> None:
+        if e.value == "Notes":
+            await notes_tab.show()  # built on first open; brings the notes up to date every time
+
+    with ui.tabs(on_change=tab_changed).classes("w-full") as tabs:
         audio_tab_handle = ui.tab("Audio").classes("w-full")
         notes_tab_handle = ui.tab("Notes").classes("w-full")
     with ui.tab_panels(tabs, value=audio_tab_handle).classes("w-full"):
         with ui.tab_panel(audio_tab_handle):
             audio_tab(track)
         with ui.tab_panel(notes_tab_handle):
-            ui.label("Second tab")
+            notes_tab = NotesTab(track)
+    return notes_tab
 
 
 @ui.page("/track/{track_id}")
@@ -25,6 +31,11 @@ def track_details(track_id: str) -> None:
         return
 
     track = load_track_metadata(state.project_folder, track_id)
-    track_header(track)
+
+    async def notes_calculated() -> None:
+        if notes_tab.built:  # not opened yet: it calculates when it is
+            await notes_tab.show()
+
+    track_header(track, on_notes_calculated=notes_calculated)
     ui.separator()
-    track_tabs(track)
+    notes_tab = track_tabs(track)

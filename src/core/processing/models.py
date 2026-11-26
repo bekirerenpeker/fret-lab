@@ -20,9 +20,13 @@ def ui(
     max: float | None = None,
     step: float | None = None,
     choices: list[str] | None = None,
+    help: str | None = None,
 ) -> dict[str, Any]:
-    """UI description of a settings field: field(default=..., metadata=ui(label=...))."""
-    return {"ui": {"label": label, "min": min, "max": max, "step": step, "choices": choices}}
+    """UI description of a settings field: field(default=..., metadata=ui(label=...)).
+
+    help: shown as a tooltip (what changing it does, when to use it).
+    """
+    return {"ui": {"label": label, "min": min, "max": max, "step": step, "choices": choices, "help": help}}
 
 
 StepProgressFn = Callable[[float], None]  # fraction 0..1 of the current step
@@ -76,6 +80,7 @@ class SlotDef:
     options: list[StepDef]
     pick_one: bool = False  # True: the user picks one of the options. False: a single step
     description: str = ""  # what the card does, shown on the card
+    tip: str = ""  # when to turn it on / leave it off: a tooltip next to the card's name
 
     def option(self, step_id: str | None) -> StepDef | None:
         """The option with this id, else the first one (None if the slot has no steps yet)."""

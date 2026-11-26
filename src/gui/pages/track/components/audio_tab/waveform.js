@@ -4,7 +4,7 @@
 // of the time/zoom props, so all lanes stay in sync without going through Python.
 export default {
   template: `
-    <div ref="box" :style="{ position: 'relative', width: '100%', minWidth: 0, height: height + 'px' }">
+    <div ref="box" data-waveform :style="{ position: 'relative', width: '100%', minWidth: 0, height: height + 'px' }">
       <canvas ref="canvas" style="position: absolute; inset: 0; width: 100%; height: 100%"></canvas>
     </div>
   `,

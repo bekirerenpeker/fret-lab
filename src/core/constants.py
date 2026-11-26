@@ -14,3 +14,8 @@ PROCESSING_SAMPLE_RATE: int = 44100  # everything in the processing chain runs a
 
 # separation models are downloaded here (repo root /models, gitignored)
 MODELS_FOLDER: Path = Path(__file__).resolve().parents[2] / "models"
+
+TRACK_NOTES_FOLDER_NAME: str = "notes"  # tracks/<id>/notes/
+NOTES_RAW_FILENAME: str = "raw.npz"  # the transcription model's raw output, in notes/
+NOTES_REGIONS_FOLDER_NAME: str = "regions"  # notes/regions/<region guid>.json: each region's own notes
+NOTES_MERGED_FILENAME: str = "notes.json"  # notes/notes.json: the final, merged notes

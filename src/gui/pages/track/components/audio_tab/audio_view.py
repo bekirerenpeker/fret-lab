@@ -36,6 +36,7 @@ class AudioView(ui.element, component="audio_view.js"):
         zoom: float = 1.0,
         min_visible: float = 1.0,
         regions: list[Region] | None = None,
+        synth: bool = False,
     ) -> None:
         super().__init__()
         self._props["duration"] = track.audio.duration_sec
@@ -43,6 +44,8 @@ class AudioView(ui.element, component="audio_view.js"):
         self._props["initial_zoom"] = zoom
         self._props["min_visible"] = min_visible
         self._props["audio_url"] = f"/track-audio/{track.guid}"
+        self._props["synth_enabled"] = synth  # show the audio / synth toggle (notes tab)
+        self._props["synth_notes"] = []
         self.set_regions(regions or [])
 
     def set_regions(self, regions: list[Region]) -> None:
@@ -51,6 +54,10 @@ class AudioView(ui.element, component="audio_view.js"):
             {"start": start, "end": end, "color": region.color}
             for start, end, region in flatten_regions(regions)
         ]
+
+    def set_synth_notes(self, flat_notes: list[float]) -> None:
+        """Notes for the synth, flat: [start_sec, end_sec, pitch, velocity, ...] (re-rendered in the browser)."""
+        self._props["synth_notes"] = flat_notes
 
     async def get_time(self) -> float:
         """The current time (seconds at the center line / playhead), asked from the browser."""

@@ -1,10 +1,11 @@
+import json
 from collections.abc import Callable
 
 from nicegui import ui
 
 from core.processing.models import SlotConfig, SlotDef, StepDef
 from gui.pages.process.components.preview_row import PreviewContext, PreviewRow
-from gui.pages.process.components.settings_form import settings_form
+from gui.pages.process.components.settings_form import help_icon, settings_form
 
 
 class StepCard(ui.card):
@@ -60,6 +61,7 @@ class StepCard(ui.card):
 
         with ui.row().classes("w-full items-center no-wrap"):
             ui.label(slot.name).classes("text-lg font-bold")
+            help_icon(slot.tip)
             if step is None:
                 ui.badge("Coming later").props("outline color=grey")
             ui.space()
@@ -79,11 +81,25 @@ class StepCard(ui.card):
             body.classes("opacity-50")  # still editable, just shows it won't run
         with body:
             if slot.pick_one:
-                ui.select(
+                select = ui.select(
                     {option.id: option.name for option in slot.options},
                     value=step.id,
                     on_change=lambda e: self._set_choice(e.value),
                 ).classes("w-96")
+                # the open list shows each option's description under its name, to compare them
+                # keyed by name: in the browser NiceGUI's options carry an index as value, not our id
+                descriptions = json.dumps({option.name: option.description for option in slot.options})
+                select.add_slot(
+                    "option",
+                    f"""
+                    <q-item v-bind="props.itemProps" style="max-width: 384px">
+                      <q-item-section>
+                        <q-item-label>{{{{ props.opt.label }}}}</q-item-label>
+                        <q-item-label caption>{{{{ ({descriptions})[props.opt.label] }}}}</q-item-label>
+                      </q-item-section>
+                    </q-item>
+                    """,
+                )
                 if step.description:
                     ui.label(step.description).classes("text-sm")
 

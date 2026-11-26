@@ -15,3 +15,6 @@ __pycache__/
 
 # Test project: large WAVs and copies of downloaded music, not source code
 test_project/
+
+# Downloaded separation models (hundreds of MB each)
+models/

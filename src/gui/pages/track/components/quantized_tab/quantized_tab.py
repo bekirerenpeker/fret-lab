@@ -117,7 +117,7 @@ class QuantizedTab(ui.column):
             if notes_missing:
                 with ui.row().classes("items-center gap-2"):
                     ui.icon("piano", size="md")
-                    ui.label('No notes yet: use "Calculate notes" in the track menu (top right).')
+                    ui.label('No notes yet: use "Calculate notes…" in the track menu (top right).')
             if rhythm_missing:
                 with ui.row().classes("items-center gap-2"):
                     ui.icon("timer", size="md")

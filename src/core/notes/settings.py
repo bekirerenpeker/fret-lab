@@ -144,3 +144,93 @@ class NoteSettings:
             ),
         ),
     )
+
+
+GAPS_SETTINGS_KEY = "notes_gaps"  # Region.settings["notes_gaps"]: kept apart, so switching models keeps both
+
+
+@dataclass
+class GapsNoteSettings:
+    """How a region turns the GAPS guitar model's output into notes. The field defaults are the defaults
+    (the thresholds are the model authors' own)."""
+
+    onset_threshold: float = field(
+        default=0.3,
+        metadata=ui(
+            "Onset threshold",
+            min=0.05,
+            max=0.95,
+            step=0.05,
+            help=(
+                "How sure the model must be that a note STARTS here. "
+                "Lower: catches soft notes and fast repeated notes, but adds false starts. "
+                "Higher: only clear attacks, so fewer ghost notes, but soft or fast notes may go missing."
+            ),
+        ),
+    )
+    offset_threshold: float = field(
+        default=0.3,
+        metadata=ui(
+            "Offset threshold",
+            min=0.05,
+            max=0.95,
+            step=0.05,
+            help=(
+                "How sure the model must be that a note ENDS here (the string is stopped or damped). "
+                "Lower: notes end at weaker signs of being stopped, so they come out shorter. "
+                "Higher: notes mostly end where their sound fades (see Frame threshold)."
+            ),
+        ),
+    )
+    frame_threshold: float = field(
+        default=0.1,
+        metadata=ui(
+            "Frame threshold",
+            min=0.05,
+            max=0.95,
+            step=0.05,
+            help=(
+                "How sure the model must be that a note is STILL SOUNDING: a note ends when it drops to this. "
+                "Lower: longer notes, ringing strings are kept. Higher: shorter notes that end sooner."
+            ),
+        ),
+    )
+    min_note_ms: int = field(
+        default=0,
+        metadata=ui(
+            "Min note length (ms)",
+            min=0,
+            max=500,
+            step=2,
+            help=(
+                "Notes shorter than this are thrown away (0 = keep all, like the original model). "
+                "Raise it (30-80) to remove clicks and short blips; too high also removes fast notes."
+            ),
+        ),
+    )
+    min_freq_hz: int = field(
+        default=80,
+        metadata=ui(
+            "Lowest frequency (Hz)",
+            min=25,
+            max=1000,
+            step=5,
+            help=(
+                "Pitches below this are ignored. 80 Hz is just under the low E string (82 Hz). "
+                "Lower it for drop tunings."
+            ),
+        ),
+    )
+    max_freq_hz: int = field(
+        default=1350,
+        metadata=ui(
+            "Highest frequency (Hz)",
+            min=200,
+            max=4200,
+            step=10,
+            help=(
+                "Pitches above this are ignored. 1350 Hz is just above the 24th fret of the high E string "
+                "(1319 Hz): anything higher is an overtone or a squeak, not a played note."
+            ),
+        ),
+    )

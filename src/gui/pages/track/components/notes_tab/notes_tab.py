@@ -1,6 +1,13 @@
 from nicegui import run, ui
 
-from core.actions.notes import has_raw, load_cleanup, save_cleanup_filter, set_region_note_settings, update_notes
+from core.actions.notes import (
+    has_raw,
+    load_cleanup,
+    notes_model,
+    save_cleanup_filter,
+    set_region_note_settings,
+    update_notes,
+)
 from core.actions.region import get_regions
 from core.models.track import Track
 from gui import state
@@ -48,13 +55,17 @@ class NotesTab(ui.column):
                 self._build()
         assert self._view is not None and self._sidebar is not None
         self._view.set_regions(regions)
-        self._sidebar.show(regions, load_cleanup(project_folder, self.track.guid))
+        model = notes_model(project_folder, self.track.guid)
+        assert model is not None
+        self._sidebar.show(regions, load_cleanup(project_folder, self.track.guid), model)
         await self._recalculate()
 
     async def _settings_changed(self, region_guid: str, settings: dict) -> None:
-        assert state.project_folder is not None
+        assert state.project_folder is not None and self._sidebar is not None
         try:
-            set_region_note_settings(state.project_folder, self.track.guid, region_guid, settings)
+            set_region_note_settings(
+                state.project_folder, self.track.guid, region_guid, self._sidebar.model, settings
+            )
         except ValueError as e:
             ui.notify(str(e), type="warning")
             return
@@ -96,7 +107,7 @@ class NotesTab(ui.column):
         self._has_view = False
         with self, ui.row().classes("w-full justify-center mt-12 items-center gap-2 text-grey-7"):
             ui.icon("piano", size="md")
-            ui.label('No notes yet: use "Calculate notes" in the track menu (top right).')
+            ui.label('No notes yet: use "Calculate notes…" in the track menu (top right).')
 
     def _build(self) -> None:
         track = self.track

@@ -3,18 +3,10 @@ from collections.abc import Awaitable, Callable
 from nicegui import ui
 
 from core.models.track import Track
-from gui import jobs, state
+from gui import jobs
+from gui.pages.track.components.notes_dialog import notes_dialog
 from gui.pages.track.components.rhythm_dialog import rhythm_dialog
 from gui.shared.confirm_dialog import confirm_cancel
-
-
-def _calculate_notes(track: Track) -> None:
-    if state.project_folder is None:
-        return
-    try:
-        jobs.start_notes(state.project_folder, track.guid, track.name)
-    except RuntimeError as e:
-        ui.notify(str(e), type="warning")
 
 
 # the jobs the header shows (processing has its own page): kind -> what happens if one is cancelled
@@ -51,7 +43,7 @@ def _job_status(track: Track) -> None:
 
 def _done_text(job: jobs.Job) -> str:
     if job.kind == jobs.NOTES:
-        return "Notes calculated"
+        return f"Notes calculated with {job.model_name}"
     return f'Rhythm copied from "{job.copied_from}"' if job.copied_from else "Rhythm calculated"
 
 
@@ -83,7 +75,7 @@ def track_header(
 ) -> None:
     """Back button, name, notes / rhythm job status, menu.
 
-    on_notes_calculated / on_rhythm_calculated run after "Calculate notes" / "Calculate rhythm…" finished.
+    on_notes_calculated / on_rhythm_calculated run after "Calculate notes…" / "Calculate rhythm…" finished.
     """
     with ui.row().classes("w-full items-center"):
         ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/")).props(
@@ -94,7 +86,7 @@ def track_header(
         ui.space()  # pushes the menu to the far right
         with ui.button(icon="menu").props("flat"), ui.menu():
             ui.menu_item("Process audio…", on_click=lambda: ui.navigate.to(f"/track/{track.guid}/process"))
-            ui.menu_item("Calculate notes", on_click=lambda: _calculate_notes(track))
+            ui.menu_item("Calculate notes…", on_click=lambda: notes_dialog(track))
             ui.menu_item("Calculate rhythm…", on_click=lambda: rhythm_dialog(track))
 
     seen_version = -1  # so a job that finished while the page was closed is reported on open

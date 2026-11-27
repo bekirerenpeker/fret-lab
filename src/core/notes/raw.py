@@ -118,6 +118,7 @@ def save_raw(raw: RawNotes, file: Path) -> None:
     with open(tmp, "wb") as f:
         np.savez_compressed(
             f,
+            model=np.array("basic_pitch"),
             times=raw.times,
             note=raw.note.astype(np.float16),
             onset=raw.onset.astype(np.float16),

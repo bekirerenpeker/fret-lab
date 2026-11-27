@@ -4,7 +4,7 @@ from nicegui import ui
 
 from core.models.region import Region
 from core.notes.cleanup import FILTERS, CleanupConfig
-from core.notes.settings import NOTES_SETTINGS_KEY, NoteSettings
+from core.notes.note_models import NOTE_MODELS, NoteModel
 from gui.pages.process.components.settings_form import settings_form
 
 CLEANUP_ITEM = "cleanup"  # key of the cleanup item in `expanded`
@@ -12,8 +12,9 @@ CLEANUP_ITEM = "cleanup"  # key of the cleanup item in `expanded`
 
 class NotesSidebar:
     """Collapsible panel on the right of the notes tab:
+    - which note model made the notes;
     - "Cleanup (whole track)": the cleanup filters, each with its settings;
-    - one item per region (priority order, topmost first) with that region's note settings.
+    - one item per region (priority order, topmost first) with that region's settings for that model.
 
     on_region_change(region_guid, settings) / on_cleanup_change(filter_id, settings) are called with the
     full settings whenever one changes, and with {} when they are reset to the defaults.
@@ -28,14 +29,16 @@ class NotesSidebar:
         self.on_cleanup_change = on_cleanup_change
         self.regions: list[Region] = []
         self.cleanup: CleanupConfig = {}
+        self.model: NoteModel = next(iter(NOTE_MODELS.values()))
         self.is_open = True
         self.expanded: set[str] = set()  # open items (kept when the list is rebuilt)
         self._render()
 
-    def show(self, regions: list[Region], cleanup: CleanupConfig) -> None:
+    def show(self, regions: list[Region], cleanup: CleanupConfig, model: NoteModel) -> None:
         """Rebuild with these settings (every time the tab is opened: they may have changed)."""
         self.regions = regions
         self.cleanup = cleanup
+        self.model = model
         self._render.refresh()
 
     def _toggle(self) -> None:
@@ -69,12 +72,23 @@ class NotesSidebar:
                 ui.button(icon="chevron_right", on_click=self._toggle).props("flat round dense").tooltip(
                     "Hide note settings"
                 )
+            self._model_row()
             self._cleanup_item()
-            ui.label("Per region, top region first. Regions are edited in the Audio tab.").classes(
-                "text-xs text-grey-7 mt-2"
-            )
+            ui.label(
+                f"Per region, top region first ({self.model.name} settings). Regions are edited in the Audio tab."
+            ).classes("text-xs text-grey-7 mt-2")
             for region in self.regions:
                 self._region_item(region)
+
+    def _model_row(self) -> None:
+        with ui.row().classes("w-full items-center no-wrap gap-2 text-sm"):
+            ui.icon("memory", size="20px").classes("text-grey-7")
+            ui.label("Notes from:").classes("text-grey-7")
+            ui.label(self.model.name).classes("font-medium flex-1 ellipsis")
+            ui.icon("info_outline", size="18px").classes("text-grey-6 cursor-help").tooltip(
+                f"{self.model.description} To use another model, run \"Calculate notes…\" from the track "
+                "menu again. Each model keeps its own region settings."
+            ).props("max-width=320px")
 
     def _cleanup_item(self) -> None:
         with ui.card().props("flat bordered").classes("w-full p-0"), self._expansion(CLEANUP_ITEM) as item:
@@ -114,8 +128,8 @@ class NotesSidebar:
                 ui.label(region.name).classes("flex-1 ellipsis")
             with ui.column().classes("w-full gap-1 px-1"):
                 settings_form(
-                    NoteSettings,
-                    region.settings.get(NOTES_SETTINGS_KEY, {}),
+                    self.model.settings,
+                    region.settings.get(self.model.settings_key, {}),
                     lambda values: self.on_region_change(region.guid, values),
                     compact=True,
                     on_reset=lambda: self.on_region_change(region.guid, {}),

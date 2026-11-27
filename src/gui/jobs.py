@@ -12,6 +12,7 @@ from nicegui import app, background_tasks, run
 from core.actions.notes import calculate_raw, update_notes
 from core.actions.processing import process_track
 from core.actions.rhythm import calculate_rhythm, copy_rhythm
+from core.notes.note_models import NOTE_MODELS
 from core.notes.raw import RawCancelled
 from core.processing.models import ChainConfig
 from core.processing.runner import ChainCancelled
@@ -47,6 +48,7 @@ class Job:
     error: str | None = None
     new_track_names: list[str] = field(default_factory=list)
     copied_from: str | None = None  # rhythm jobs: name of the track the rhythm is copied from
+    model_name: str | None = None  # notes jobs: the note model used
     cancel_requested: bool = False
 
     @property
@@ -114,11 +116,12 @@ def start_processing(project_folder: str, track_id: str, track_name: str, config
     return job
 
 
-def start_notes(project_folder: str, track_id: str, track_name: str) -> Job:
-    """Run the transcription model on the track (notes/raw.npz), then update its notes."""
+def start_notes(project_folder: str, track_id: str, track_name: str, model_id: str) -> Job:
+    """Run a note model (NOTE_MODELS) on the track (notes/raw.npz), then update its notes."""
     job = _new_job(track_id, track_name, NOTES)
     job.step_name, job.step_index, job.step_count = "Calculating notes", 1, 1
-    background_tasks.create(_run_notes(job, project_folder))
+    job.model_name = NOTE_MODELS[model_id].name
+    background_tasks.create(_run_notes(job, project_folder, model_id))
     return job
 
 
@@ -172,13 +175,17 @@ async def _run_processing(job: Job, project_folder: str, config: ChainConfig) ->
     _bump()
 
 
-async def _run_notes(job: Job, project_folder: str) -> None:
+async def _run_notes(job: Job, project_folder: str, model_id: str) -> None:
     def on_progress(fraction: float) -> None:
         job.step_fraction = fraction
 
     def work() -> None:
         calculate_raw(
-            project_folder, job.track_id, on_progress=on_progress, should_cancel=lambda: job.cancel_requested
+            project_folder,
+            job.track_id,
+            model_id,
+            on_progress=on_progress,
+            should_cancel=lambda: job.cancel_requested,
         )
         update_notes(project_folder, job.track_id)
 

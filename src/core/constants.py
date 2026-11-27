@@ -22,3 +22,4 @@ NOTES_REGIONS_FOLDER_NAME: str = "regions"  # notes/regions/<region guid>.json: 
 NOTES_MERGED_FILENAME: str = "notes.json"  # notes/notes.json: the final, merged notes
 
 TRACK_RHYTHM_FILENAME: str = "rhythm.json"  # tracks/<id>/rhythm.json: the track's beats and bars
+TRACK_QUANTIZED_FILENAME: str = "quantized.json"  # tracks/<id>/quantized.json: the notes in bars and beats

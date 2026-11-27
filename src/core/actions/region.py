@@ -6,7 +6,7 @@ from pathlib import Path
 
 import orjson
 
-from core.actions.track import get_track_folder
+from core.actions.track import get_track_folder, load_track_metadata
 from core.constants import TRACK_REGIONS_FILENAME
 from core.models.region import Region
 from core.models.track import Track
@@ -83,6 +83,21 @@ def get_regions(track: Track, project_folder: str) -> list[Region]:
         save_regions(track, project_folder, regions)
         return regions
     return [class_from_dict(Region, r) for r in orjson.loads(regions_file.read_bytes())]
+
+
+def set_region_settings(project_folder: str, track_id: str, region_guid: str, key: str, settings: dict) -> None:
+    """Save one section of a region's settings (e.g. key "notes") to regions.json.
+
+    Read fresh, so other changes are kept. {} = that section back to its defaults.
+    """
+    track = load_track_metadata(project_folder, track_id)
+    regions = get_regions(track, project_folder)
+    for region in regions:
+        if region.guid == region_guid:
+            region.settings[key] = settings
+            save_regions(track, project_folder, regions)
+            return
+    raise ValueError("The region no longer exists")
 
 
 def create_new_region(track: Track, project_folder: str) -> Region:

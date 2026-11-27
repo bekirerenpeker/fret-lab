@@ -3,7 +3,7 @@ from pathlib import Path
 import orjson
 import soundfile as sf
 
-from core.actions.region import get_regions, save_regions
+from core.actions.region import get_regions, set_region_settings
 from core.actions.track import get_track_audio_file, get_track_folder, load_track_metadata
 from core.constants import (
     NOTES_MERGED_FILENAME,
@@ -143,11 +143,4 @@ def load_notes(project_folder: str, track_id: str) -> list[Note] | None:
 
 def set_region_note_settings(project_folder: str, track_id: str, region_guid: str, settings: dict) -> None:
     """Save one region's note settings to regions.json (read fresh, so other changes are kept)."""
-    track = load_track_metadata(project_folder, track_id)
-    regions = get_regions(track, project_folder)
-    for region in regions:
-        if region.guid == region_guid:
-            region.settings[NOTES_SETTINGS_KEY] = settings
-            save_regions(track, project_folder, regions)
-            return
-    raise ValueError("The region no longer exists")
+    set_region_settings(project_folder, track_id, region_guid, NOTES_SETTINGS_KEY, settings)

@@ -2,11 +2,13 @@
 
 class_from_dict(Track, data)  -> Track instance (nested dataclasses, lists, dicts, optionals)
 dict_from_class(track)        -> plain dict / list / primitives
+Fractions are stored as text ("3/2", "0") so they stay exact.
 """
 
 import dataclasses
 import types
 import typing
+from fractions import Fraction
 from functools import cache
 from typing import Any, TypeVar
 
@@ -22,6 +24,9 @@ def _hints(cls: type) -> dict[str, Any]:
 def _convert(tp: Any, value: Any) -> Any:
     if value is None:
         return None
+
+    if tp is Fraction:
+        return Fraction(value)                 # "3/2" -> Fraction(3, 2)
 
     # Nested dataclass (the isinstance check tells the type checker tp is a class, not an instance)
     if isinstance(tp, type) and dataclasses.is_dataclass(tp):
@@ -75,4 +80,6 @@ def dict_from_class(obj: Any) -> Any:
         return [dict_from_class(v) for v in obj]
     if isinstance(obj, dict):
         return {k: dict_from_class(v) for k, v in obj.items()}
+    if isinstance(obj, Fraction):
+        return str(obj)
     return obj

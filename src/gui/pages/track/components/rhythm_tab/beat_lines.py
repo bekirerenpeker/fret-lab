@@ -17,8 +17,14 @@ class BeatLines(ui.element, component="beat_lines.js"):
         self._props["beats"] = []
         self._props["downbeats"] = []
         self._props["beats_per_bar"] = None
+        self._props["bar_fit"] = []
 
     def set_rhythm(self, rhythm: Rhythm) -> None:
         self._props["beats"] = rhythm.beats
         self._props["downbeats"] = rhythm.downbeats
         self._props["beats_per_bar"] = rhythm.beats_per_bar()
+
+    def set_bar_fit(self, flat: list[float]) -> None:
+        """Optional: how well each bar fits the grid, flat [start_sec, end_sec, error_beats, merged, free, ...].
+        Bars that fit badly get a warm tint, and the info line tells the bar at the playhead."""
+        self._props["bar_fit"] = flat

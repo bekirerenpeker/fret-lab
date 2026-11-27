@@ -8,6 +8,13 @@ const MIN_LABEL_GAP = 28; // px between bar numbers
 const TEMPO_WINDOW = 8; // beat intervals looked at for the tempo around the playhead
 const BAR_LINE = "rgba(0, 0, 0, 0.6)";
 const BEAT_LINE = "rgba(0, 0, 0, 0.2)";
+// bar fit tint (quantized tab): how far notes were moved / how many merged before a bar is fully tinted
+const FIT_ERROR_OK = 0.05; // beats of average movement that are still fine (no tint)
+const FIT_ERROR_BAD = 0.15; // beats: full tint
+const FIT_MERGED_BAD = 4; // merged notes in a bar: full tint
+const FIT_MIN_TINT = 0.15; // weaker than this: not tinted
+const FIT_TINT = [255, 152, 0]; // warm orange
+const FIT_TINT_ALPHA = 0.28; // at full strength
 
 // index of the first value >= t in a sorted array
 function lowerBound(values, t) {
@@ -42,6 +49,7 @@ export default {
     beats: Array, // seconds
     downbeats: Array, // seconds, bar starts (bar 1, 2, 3, ...)
     beats_per_bar: Number, // most common, or null
+    bar_fit: Array, // optional, flat per bar: [start_sec, end_sec, error_beats, merged, free (0/1), ...]
   },
   data() {
     return { viewTime: 0, viewZoom: 1 };
@@ -52,12 +60,15 @@ export default {
       if (this.beats_per_bar) parts.push(`${this.beats_per_bar} beats per bar`);
       const bpm = this.tempoAt(this.viewTime);
       if (bpm) parts.push(`${Math.round(bpm)} BPM here`);
+      const fit = this.fitAt(this.viewTime);
+      if (fit) parts.push(fit);
       return parts.length ? parts.join(" · ") : "No beats found";
     },
   },
   watch: {
     beats() { this.draw(); },
     downbeats() { this.draw(); },
+    bar_fit() { this.draw(); },
   },
   mounted() {
     this.host = this.$el.closest("[data-audio-view]");
@@ -97,6 +108,26 @@ export default {
       const median = intervals.length % 2 ? intervals[mid] : (intervals[mid - 1] + intervals[mid]) / 2;
       return median > 0 ? 60 / median : null;
     },
+    // 0..1: how badly a bar fits the grid (0 = fine; free time is never tinted)
+    fitStrength(error, merged, free) {
+      if (free) return 0;
+      const byError = (error - FIT_ERROR_OK) / (FIT_ERROR_BAD - FIT_ERROR_OK);
+      const s = Math.min(1, Math.max(byError, merged / FIT_MERGED_BAD, 0));
+      return s >= FIT_MIN_TINT ? s : 0;
+    },
+    // info text for the bar at time t (only when bar_fit is given)
+    fitAt(t) {
+      const fit = this.bar_fit || [];
+      for (let i = 0; i < fit.length; i += 5) {
+        if (fit[i] <= t && t < fit[i + 1]) {
+          if (fit[i + 4]) return "free time here";
+          let text = `notes moved ${fit[i + 2].toFixed(2)} beats on average here`;
+          if (fit[i + 3]) text += `, ${fit[i + 3]} merged`;
+          return text;
+        }
+      }
+      return null;
+    },
     // [left x, width] of the time area: where the waveforms are drawn
     timeArea(width) {
       const wave = this.$refs.area.querySelector("[data-waveform] canvas");
@@ -135,6 +166,17 @@ export default {
       const toX = (t) => x0 + (t - start) * pxPerSec;
       const beats = this.beats || [];
       const downbeats = this.downbeats || [];
+
+      // bars that fit the grid badly: a warm tint behind the lines
+      const fit = this.bar_fit || [];
+      for (let i = 0; i < fit.length; i += 5) {
+        if (fit[i + 1] < start || fit[i] > end) continue;
+        const s = this.fitStrength(fit[i + 2], fit[i + 3], fit[i + 4]);
+        if (!s) continue;
+        ctx.fillStyle = `rgba(${FIT_TINT.join(", ")}, ${(s * FIT_TINT_ALPHA).toFixed(3)})`;
+        const x = toX(fit[i]);
+        ctx.fillRect(x, NUMBER_STRIP, toX(fit[i + 1]) - x, height - NUMBER_STRIP);
+      }
 
       // beat lines (over the lanes only), left out when they would be a blur
       if (averageGap(beats) * pxPerSec >= MIN_BEAT_GAP) {

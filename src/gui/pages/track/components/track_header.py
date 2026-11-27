@@ -2,10 +2,12 @@ from collections.abc import Awaitable, Callable
 
 from nicegui import ui
 
+from core.actions.quantize import load_quantized
 from core.models.track import Track
-from gui import jobs
+from gui import jobs, state
 from gui.pages.track.components.notes_dialog import notes_dialog
 from gui.pages.track.components.rhythm_dialog import rhythm_dialog
+from gui.pages.track.components.sheet_music_dialog import sheet_music_dialog
 from gui.shared.confirm_dialog import confirm_cancel
 
 
@@ -70,12 +72,20 @@ async def _report_finished(track: Track, on_done: dict[str, DoneFn | None]) -> N
         ui.notify(f"{job.name} failed: {job.error}", type="negative", multi_line=True)
 
 
+async def _nothing() -> None:
+    pass
+
+
 def track_header(
-    track: Track, on_notes_calculated: DoneFn | None = None, on_rhythm_calculated: DoneFn | None = None
+    track: Track,
+    on_notes_calculated: DoneFn | None = None,
+    on_rhythm_calculated: DoneFn | None = None,
+    on_sheet_music_generated: DoneFn = _nothing,
 ) -> None:
     """Back button, name, notes / rhythm job status, menu.
 
-    on_notes_calculated / on_rhythm_calculated run after "Calculate notes…" / "Calculate rhythm…" finished.
+    on_notes_calculated / on_rhythm_calculated run after "Calculate notes…" / "Calculate rhythm…" finished,
+    on_sheet_music_generated after "Generate sheet music…".
     """
     with ui.row().classes("w-full items-center"):
         ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/")).props(
@@ -84,10 +94,26 @@ def track_header(
         ui.label(track.name).classes("text-2xl font-bold")
         _job_status(track)
         ui.space()  # pushes the menu to the far right
-        with ui.button(icon="menu").props("flat"), ui.menu():
+        with ui.button(icon="menu").props("flat"), ui.menu() as menu:
             ui.menu_item("Process audio…", on_click=lambda: ui.navigate.to(f"/track/{track.guid}/process"))
             ui.menu_item("Calculate notes…", on_click=lambda: notes_dialog(track))
             ui.menu_item("Calculate rhythm…", on_click=lambda: rhythm_dialog(track))
+            with ui.menu_item(on_click=lambda: sheet_music_dialog(track, on_sheet_music_generated)) as sheet_item:
+                with ui.item_section():
+                    ui.item_label("Generate sheet music…")
+                    # a disabled item can't show a tooltip: the reason is written under it
+                    sheet_reason = ui.item_label("Needs quantized notes: open the Quantized tab first").props(
+                        "caption"
+                    )
+
+    def update_menu() -> None:
+        """The menu opens: sheet music only once the track has quantized notes (they may be new)."""
+        ready = state.project_folder is not None and load_quantized(state.project_folder, track.guid) is not None
+        sheet_item.set_enabled(ready)
+        sheet_reason.set_visibility(not ready)
+
+    update_menu()
+    menu.on_value_change(lambda e: update_menu() if e.value else None)
 
     seen_version = -1  # so a job that finished while the page was closed is reported on open
     client = ui.context.client

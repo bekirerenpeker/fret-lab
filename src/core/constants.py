@@ -23,3 +23,6 @@ NOTES_MERGED_FILENAME: str = "notes.json"  # notes/notes.json: the final, merged
 
 TRACK_RHYTHM_FILENAME: str = "rhythm.json"  # tracks/<id>/rhythm.json: the track's beats and bars
 TRACK_QUANTIZED_FILENAME: str = "quantized.json"  # tracks/<id>/quantized.json: the notes in bars and beats
+
+TRACK_SHEET_MUSIC_FILENAME: str = "sheet_music.musicxml"  # tracks/<id>/sheet_music.musicxml: the score
+TRACK_SHEET_MUSIC_SETTINGS_FILENAME: str = "sheet_music.json"  # tracks/<id>/sheet_music.json: what it was made with

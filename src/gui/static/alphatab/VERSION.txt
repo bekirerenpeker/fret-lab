@@ -1,0 +1,1 @@
+alphaTab 1.9.0 (npm @coderline/alphatab, MPL-2.0: LICENSE). Bravura font: SIL OFL (font/Bravura-OFL.txt). Sonivox SoundFont: soundfont/LICENSE.

@@ -7,10 +7,11 @@ from gui.pages.track.components.audio_tab.audio_tab import audio_tab
 from gui.pages.track.components.notes_tab.notes_tab import NotesTab
 from gui.pages.track.components.quantized_tab.quantized_tab import QuantizedTab
 from gui.pages.track.components.rhythm_tab.rhythm_tab import RhythmTab
+from gui.pages.track.components.sheet_music_tab.sheet_music_tab import SheetMusicTab
 from gui.pages.track.components.track_header import track_header
 
 
-def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab, QuantizedTab]:
+def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab, QuantizedTab, SheetMusicTab]:
     async def tab_changed(e) -> None:
         if e.value == "Notes":
             await notes_tab.show()  # built on first open; brings the notes up to date every time
@@ -18,12 +19,15 @@ def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab, QuantizedTab]:
             rhythm_tab.show()  # built on first open; shows the saved rhythm every time
         elif e.value == "Quantized":
             await quantized_tab.show()  # built on first open; quantizes again every time
+        elif e.value == "Sheet Music":
+            sheet_music_tab.show()  # built on first open; reloads the score if it was generated again
 
     with ui.tabs(on_change=tab_changed).classes("w-full") as tabs:
         audio_tab_handle = ui.tab("Audio").classes("w-full")
         notes_tab_handle = ui.tab("Notes").classes("w-full")
         rhythm_tab_handle = ui.tab("Rhythm").classes("w-full")
         quantized_tab_handle = ui.tab("Quantized").classes("w-full")
+        sheet_music_tab_handle = ui.tab("Sheet Music").classes("w-full")
     with ui.tab_panels(tabs, value=audio_tab_handle).classes("w-full"):
         with ui.tab_panel(audio_tab_handle):
             audio_tab(track)
@@ -33,7 +37,9 @@ def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab, QuantizedTab]:
             rhythm_tab = RhythmTab(track)
         with ui.tab_panel(quantized_tab_handle):
             quantized_tab = QuantizedTab(track)
-    return notes_tab, rhythm_tab, quantized_tab
+        with ui.tab_panel(sheet_music_tab_handle):
+            sheet_music_tab = SheetMusicTab(track)
+    return notes_tab, rhythm_tab, quantized_tab, sheet_music_tab
 
 
 @ui.page("/track/{track_id}")
@@ -56,6 +62,15 @@ def track_details(track_id: str) -> None:
         if quantized_tab.built:
             await quantized_tab.show()
 
-    track_header(track, on_notes_calculated=notes_calculated, on_rhythm_calculated=rhythm_calculated)
+    async def sheet_music_generated() -> None:
+        if sheet_music_tab.built:  # not opened yet: it loads the score when it is
+            sheet_music_tab.show()
+
+    track_header(
+        track,
+        on_notes_calculated=notes_calculated,
+        on_rhythm_calculated=rhythm_calculated,
+        on_sheet_music_generated=sheet_music_generated,
+    )
     ui.separator()
-    notes_tab, rhythm_tab, quantized_tab = track_tabs(track)
+    notes_tab, rhythm_tab, quantized_tab, sheet_music_tab = track_tabs(track)

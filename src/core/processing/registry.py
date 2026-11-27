@@ -25,6 +25,7 @@ from core.processing.steps.cleanup import (
     uvr_deecho_dereverb,
 )
 from core.processing.steps.clip import ClipSettings, clip
+from core.processing.steps.guitar_split import LEAD_RHYTHM_OUTPUTS, LeadRhythmSettings, lead_rhythm_split
 from core.processing.steps.final import NoiseGateSettings, NormalizeSettings, noise_gate, normalize
 from core.processing.steps.separation import (
     BS_ROFORMER_SW_STEMS,
@@ -165,6 +166,22 @@ SLOTS: list[SlotDef] = [
                     "Vocal model by Kimberley Jensen, one of the cleanest vocal / instrumental splits. "
                     "Best when you only need the voice apart from everything else, e.g. cante vs "
                     "guitar in flamenco. Outputs: vocals, instrumental. About as fast as SW."
+                ),
+            ),
+            StepDef(
+                "lead_rhythm_listra92",
+                "Lead / rhythm guitar (listra92, experimental)",
+                LeadRhythmSettings,
+                lead_rhythm_split,
+                outputs=LEAD_RHYTHM_OUTPUTS,
+                description=(
+                    "Experimental: often doesn't split well, so don't expect good results. "
+                    "Only for guitar-only tracks (e.g. the guitar track made with SW): splits two guitars "
+                    "playing together into the lead guitar and the rhythm guitar. Community model by "
+                    "listra92 that picks out the lead; the rhythm is what's left, so on a full mix the "
+                    "rhythm would also hold every other instrument. Most likely trained on electric "
+                    "guitars: on acoustic guitars results vary and some notes can end up in the wrong "
+                    "part, so check with a preview. Outputs: lead, rhythm. About 3 s per 20 s of audio."
                 ),
             ),
         ],

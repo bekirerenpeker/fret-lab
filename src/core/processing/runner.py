@@ -118,7 +118,12 @@ def run_chain(
             items_now *= len(_kept_outputs(step, slot_config))
     if separation:
         count += items_now
-    count += sum(items_now * len(stages) for stages in stem_stages.values())
+    for stages in stem_stages.values():
+        stem_items = items_now
+        for step, slot_config in stages:
+            count += stem_items
+            if step.outputs:  # a per-stem step that splits (lead / rhythm)
+                stem_items *= len(_kept_outputs(step, slot_config))
 
     # ----- run -----
     index = 0

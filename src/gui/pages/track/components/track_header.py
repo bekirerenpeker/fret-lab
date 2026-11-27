@@ -2,12 +2,15 @@ from collections.abc import Awaitable, Callable
 
 from nicegui import ui
 
+from core.actions.fretting import fretting_file
 from core.actions.quantize import load_quantized
 from core.models.track import Track
 from gui import jobs, state
+from gui.pages.track.components.fretting_dialog import fretting_dialog
 from gui.pages.track.components.notes_dialog import notes_dialog
 from gui.pages.track.components.rhythm_dialog import rhythm_dialog
 from gui.pages.track.components.sheet_music_dialog import sheet_music_dialog
+from gui.pages.track.components.tab_dialog import tab_dialog
 from gui.shared.confirm_dialog import confirm_cancel
 
 
@@ -81,11 +84,14 @@ def track_header(
     on_notes_calculated: DoneFn | None = None,
     on_rhythm_calculated: DoneFn | None = None,
     on_sheet_music_generated: DoneFn = _nothing,
+    on_fretting_calculated: DoneFn = _nothing,
+    on_tab_generated: DoneFn = _nothing,
 ) -> None:
     """Back button, name, notes / rhythm job status, menu.
 
     on_notes_calculated / on_rhythm_calculated run after "Calculate notes…" / "Calculate rhythm…" finished,
-    on_sheet_music_generated after "Generate sheet music…".
+    on_sheet_music_generated after "Generate sheet music…", on_fretting_calculated after "Calculate fretting…",
+    on_tab_generated after "Generate tab…".
     """
     with ui.row().classes("w-full items-center"):
         ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/")).props(
@@ -105,12 +111,30 @@ def track_header(
                     sheet_reason = ui.item_label("Needs quantized notes: open the Quantized tab first").props(
                         "caption"
                     )
+            with ui.menu_item(on_click=lambda: fretting_dialog(track, on_fretting_calculated)) as fretting_item:
+                with ui.item_section():
+                    ui.item_label("Calculate fretting…")
+                    fretting_reason = ui.item_label("Needs quantized notes: open the Quantized tab first").props(
+                        "caption"
+                    )
+            with ui.menu_item(on_click=lambda: tab_dialog(track, on_tab_generated)) as tab_item:
+                with ui.item_section():
+                    ui.item_label("Generate tab…")
+                    tab_reason = ui.item_label("Needs a fretting: use Calculate fretting… first").props("caption")
 
     def update_menu() -> None:
-        """The menu opens: sheet music only once the track has quantized notes (they may be new)."""
-        ready = state.project_folder is not None and load_quantized(state.project_folder, track.guid) is not None
-        sheet_item.set_enabled(ready)
-        sheet_reason.set_visibility(not ready)
+        """The menu opens: sheet music / fretting only once the track has quantized notes, the tab once it has
+        a fretting (they may be new)."""
+        folder = state.project_folder
+        quantized = folder is not None and load_quantized(folder, track.guid) is not None
+        fretted = folder is not None and fretting_file(folder, track.guid).is_file()
+        for item, reason, ready in (
+            (sheet_item, sheet_reason, quantized),
+            (fretting_item, fretting_reason, quantized),
+            (tab_item, tab_reason, fretted),
+        ):
+            item.set_enabled(ready)
+            reason.set_visibility(not ready)
 
     update_menu()
     menu.on_value_change(lambda e: update_menu() if e.value else None)

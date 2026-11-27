@@ -92,8 +92,9 @@ missing values = defaults.
       clicking a note moves the playback position there;
     - view: zoom, layout (Page / Horizontal);
     - Export PDF: a print copy drawn like alphaTab's print view (A4, scale 0.8, systems not split over pages,
-      always the page layout) into the app's own page, then its print dialog ("Save as PDF"); alphaTab's
-      print() opens a popup window, which the app's window (pywebview) doesn't allow.
+      always the page layout) into the app's own page; in the app's window a "Save as" dialog, then
+      WebView2 prints the page straight into that PDF (gui/pdf_export.py, the window's js_api); in a normal
+      browser its print dialog. (alphaTab's print() opens a popup window, which pywebview doesn't allow.)
 - **alphaTab files kept in the project** (works offline): its script, its music font (Bravura) and its
   SoundFont, served by the app; the MusicXML is served from the track's folder by a small route (like the
   track audio).

@@ -26,3 +26,8 @@ TRACK_QUANTIZED_FILENAME: str = "quantized.json"  # tracks/<id>/quantized.json: 
 
 TRACK_SHEET_MUSIC_FILENAME: str = "sheet_music.musicxml"  # tracks/<id>/sheet_music.musicxml: the score
 TRACK_SHEET_MUSIC_SETTINGS_FILENAME: str = "sheet_music.json"  # tracks/<id>/sheet_music.json: what it was made with
+
+TRACK_FRETTING_FILENAME: str = "fretting.json"  # tracks/<id>/fretting.json: string + fret of every note
+
+TRACK_TAB_FILENAME: str = "tab.musicxml"  # tracks/<id>/tab.musicxml: the tab (from the fretting)
+TRACK_TAB_SETTINGS_FILENAME: str = "tab.json"  # tracks/<id>/tab.json: what it was made with

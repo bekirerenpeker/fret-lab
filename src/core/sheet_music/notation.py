@@ -1,4 +1,5 @@
-"""Quantized notes -> a music21 score (standard notation, no tab).
+"""Quantized notes -> a music21 score: standard notation, or (with a fretting) a tab with the string and fret
+of every note.
 
 Positions are counted in beats (the quantized notes' unit) until the very end, where they become quarter
 notes (music21's quarterLength): one beat = settings.beat_ql() quarter notes.
@@ -9,6 +10,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from music21 import (
+    articulations,
     chord,
     clef,
     duration,
@@ -24,18 +26,33 @@ from music21 import (
     tie,
 )
 
-from core.models.quantized import Quantized
+from core.fretting.tunings import BASS_STRING_COUNTS
+from core.models.fretting import Fretting
+from core.models.quantized import Quantized, QuantizedNote
 from core.sheet_music.settings import AUTO, SheetMusicSettings
 
 DEFAULT_TEMPO = 120  # if the rhythm can't tell
 
+# a note's string and fret travel through music21 as a fingering with this text ("tab:<string>:<fret>"):
+# music21 only writes per-note fingerings inside chords (not strings / frets); core/tab/musicxml.py turns
+# them into <string> / <fret> after the export
+TAB_MARK = "tab:"
+
+
+VOICE_MELODY = "melody"  # guitar staff: the upper voice (or the only one); piano: the upper staff
+VOICE_BASS = "bass"  # guitar staff: the bass voice; piano: the lower staff
+
 
 @dataclass
-class _Note:
+class ScoreNote:
+    """A note as the score writes it (free time rounded, merged), with the quantized note it came from."""
+
     start: Fraction  # beats from the first bar's start
     length: Fraction  # beats
     pitch: int
     velocity: float
+    voice: str  # VOICE_MELODY / VOICE_BASS
+    source: QuantizedNote
 
 
 @dataclass
@@ -46,6 +63,7 @@ class _Event:
     length: Fraction
     pitches: list[int]
     velocity: float
+    frets: list[tuple[int, int]] | None = None  # (string, fret) per pitch, tabs only
 
 
 def build_score(
@@ -55,39 +73,41 @@ def build_score(
     bpm: float | None,
     title: str,
     free_regions: set[str],
+    fretting: Fretting | None = None,
 ) -> stream.Score:
     """The score of the quantized notes. bpm: the rhythm's tempo (used when settings.tempo is 0);
-    free_regions: guids of the regions in free time (their notes are rounded, see 4.3 of the plan)."""
+    free_regions: guids of the regions in free time (their notes are rounded, see 4.3 of the plan).
+
+    With a fretting it is a tab: one staff (the piano staff isn't used), only the notes that were fretted
+    (the left-out ones dropped), each with its string and fret (see TAB_MARK); guitar or bass by the number
+    of strings."""
     if not quantized.bars:
         raise ValueError("There are no quantized bars")
     beat_ql = settings.beat_ql()
-
-    # ----- bars: start (beats from the first bar) and length -----
-    bar_start: dict[int, Fraction] = {}
-    position = Fraction(0)
-    for bar in quantized.bars:
-        bar_start[bar.number] = position
-        position += bar.beats
-    total = position
-
-    # ----- notes in beats from the first bar (free time rounded) -----
-    notes = _notes(quantized, bar_start, total, settings.free_step_ql() / beat_ql, free_regions)
+    bar_start = bar_starts(quantized)
+    frets: dict[tuple[Fraction, int], tuple[int, int]] | None = None
+    if fretting is not None:
+        frets = {
+            (bar_start[n.bar] + n.beat, n.pitch): (n.string, n.fret) for n in fretting.notes if n.bar in bar_start
+        }
+    notes = score_notes(quantized, settings, free_regions)
+    if frets is not None:
+        notes = [n for n in notes if (n.start, n.pitch) in frets]
 
     # ----- the key: picked or guessed, used to spell the pitches -----
     the_key = _key(settings.key, notes)
     spell = _speller(the_key)
 
     # ----- voices -> events (quarter notes) -----
-    split = settings.split_pitch()
-    if settings.staff == "Piano":
-        upper = [n for n in notes if n.pitch >= split]
-        lower = [n for n in notes if n.pitch < split]
-        staffs = [[_events(upper, beat_ql)], [_events(lower, beat_ql)]]
-    elif settings.voices == "One":
-        staffs = [[_events(notes, beat_ql)]]
+    melody = [n for n in notes if n.voice == VOICE_MELODY]
+    bass = [n for n in notes if n.voice == VOICE_BASS]
+    piano = settings.staff == "Piano" and fretting is None
+    if piano:
+        staffs = [[_events(melody, beat_ql)], [_events(bass, beat_ql)]]
+    elif settings.voices == "One" or (settings.staff == "Piano" and fretting is not None):
+        staffs = [[_events(notes, beat_ql, frets)]]  # a tab of piano-staff notes: one voice
     else:
-        melody, bass = _split_bass(notes, split)
-        staffs = [[_events(melody, beat_ql), _events(bass, beat_ql)]]
+        staffs = [[_events(melody, beat_ql, frets), _events(bass, beat_ql, frets)]]
 
     # ----- the score -----
     bars = [(bar.number, bar_start[bar.number] * beat_ql, bar.beats) for bar in quantized.bars]
@@ -97,7 +117,7 @@ def build_score(
     score.metadata.composer = ""
     mark = _tempo_mark(settings.tempo or bpm or DEFAULT_TEMPO, beat_ql)
 
-    if settings.staff == "Piano":
+    if piano:
         parts = []
         for i, voices in enumerate(staffs):
             part = stream.PartStaff(id=f"P1-Staff{i + 1}")
@@ -109,6 +129,12 @@ def build_score(
         for part in parts:
             score.insert(0, part)
         score.insert(0, layout.StaffGroup(parts, name="Piano", abbreviation="Pno.", symbol="brace"))
+    elif fretting is not None and fretting.setup.strings in BASS_STRING_COUNTS:
+        part = stream.Part(id="P1")
+        part.partName = "Bass"
+        part.insert(0, instrument.ElectricBass())  # MIDI program 33 (0-based) = "Electric Bass (finger)"
+        _fill_part(part, staffs[0], bars, settings, the_key, spell, clef.Bass8vbClef(), mark)
+        score.insert(0, part)
     else:
         part = stream.Part(id="P1")
         part.partName = "Guitar"
@@ -124,20 +150,34 @@ def build_score(
 # ---------- notes ----------
 
 
-def _notes(
-    quantized: Quantized,
-    bar_start: dict[int, Fraction],
-    total: Fraction,
-    free_step: Fraction,
-    free_regions: set[str],
-) -> list[_Note]:
-    """The notes in beats from the first bar; free-time notes rounded to free_step (in beats), and notes
-    of the same pitch that land on the same spot then merged (the longer one kept)."""
-    placed: dict[tuple[Fraction, int], _Note] = {}
+def bar_starts(quantized: Quantized) -> dict[int, Fraction]:
+    """Bar number -> where it starts, in beats from the first bar's start."""
+    starts: dict[int, Fraction] = {}
+    position = Fraction(0)
+    for bar in quantized.bars:
+        starts[bar.number] = position
+        position += bar.beats
+    return starts
+
+
+def score_notes(quantized: Quantized, settings: SheetMusicSettings, free_regions: set[str]) -> list[ScoreNote]:
+    """The notes the score writes, sorted by start and pitch, each with its voice and source note.
+
+    Free-time notes (free_regions: guids of the regions in free time) are rounded to the free-time step, and
+    notes of the same pitch that land on the same spot then merged (the longer one kept). Voices: piano, the
+    notes below the bass split are the lower staff (VOICE_BASS); one voice, all melody; two voices, at each
+    onset the lowest note is bass if it is below the split.
+    """
+    if not quantized.bars:
+        return []
+    starts = bar_starts(quantized)
+    total = sum((Fraction(bar.beats) for bar in quantized.bars), Fraction(0))
+    free_step = settings.free_step_ql() / settings.beat_ql()
+    placed: dict[tuple[Fraction, int], ScoreNote] = {}
     for q in quantized.notes:
-        if q.bar not in bar_start:
+        if q.bar not in starts:
             continue
-        start = bar_start[q.bar] + q.beat
+        start = starts[q.bar] + q.beat
         length = q.length
         if q.region in free_regions:
             end = _round(start + length, free_step)
@@ -150,31 +190,35 @@ def _notes(
         spot = (start, q.pitch)
         if spot in placed and placed[spot].length >= length:
             continue
-        placed[spot] = _Note(start, length, q.pitch, q.velocity)
-    return sorted(placed.values(), key=lambda n: (n.start, n.pitch))
+        placed[spot] = ScoreNote(start, length, q.pitch, q.velocity, VOICE_MELODY, q)
+    notes = sorted(placed.values(), key=lambda n: (n.start, n.pitch))
+
+    split = settings.split_pitch()
+    if settings.staff == "Piano":
+        for n in notes:
+            n.voice = VOICE_BASS if n.pitch < split else VOICE_MELODY
+    elif settings.voices != "One":
+        by_start: dict[Fraction, list[ScoreNote]] = defaultdict(list)
+        for n in notes:
+            by_start[n.start].append(n)
+        for group in by_start.values():
+            lowest = min(group, key=lambda n: n.pitch)
+            if lowest.pitch < split:
+                lowest.voice = VOICE_BASS
+    return notes
 
 
 def _round(value: Fraction, step: Fraction) -> Fraction:
     return round(value / step) * step
 
 
-def _split_bass(notes: list[_Note], split: int) -> tuple[list[_Note], list[_Note]]:
-    """(melody, bass): at each onset, the lowest note goes to the bass if it is below split."""
-    by_start: dict[Fraction, list[_Note]] = defaultdict(list)
-    for n in notes:
-        by_start[n.start].append(n)
-    melody, bass = [], []
-    for group in by_start.values():
-        lowest = min(group, key=lambda n: n.pitch)
-        for n in group:
-            (bass if n is lowest and n.pitch < split else melody).append(n)
-    return melody, bass
-
-
-def _events(notes: list[_Note], beat_ql: Fraction) -> list[_Event]:
+def _events(
+    notes: list[ScoreNote], beat_ql: Fraction, frets: dict[tuple[Fraction, int], tuple[int, int]] | None = None
+) -> list[_Event]:
     """One voice's notes -> chords / notes in quarter notes. Notes starting together are one chord; it
-    lasts as long as its longest note, but stops where the voice's next note starts."""
-    by_start: dict[Fraction, list[_Note]] = defaultdict(list)
+    lasts as long as its longest note, but stops where the voice's next note starts. frets: (start, pitch)
+    -> (string, fret), for a tab."""
+    by_start: dict[Fraction, list[ScoreNote]] = defaultdict(list)
     for n in notes:
         by_start[n.start].append(n)
     starts = sorted(by_start)
@@ -184,12 +228,14 @@ def _events(notes: list[_Note], beat_ql: Fraction) -> list[_Event]:
         length = max(n.length for n in group)
         if i + 1 < len(starts):
             length = min(length, starts[i + 1] - start)
+        pitches = sorted({n.pitch for n in group})
         events.append(
             _Event(
                 start * beat_ql,
                 length * beat_ql,
-                sorted({n.pitch for n in group}),
+                pitches,
                 max(n.velocity for n in group),
+                [frets[(start, p)] for p in pitches] if frets is not None else None,
             )
         )
     return events
@@ -198,7 +244,7 @@ def _events(notes: list[_Note], beat_ql: Fraction) -> list[_Event]:
 # ---------- key and spelling ----------
 
 
-def _key(choice: str, notes: list[_Note]) -> key.Key:
+def _key(choice: str, notes: list[ScoreNote]) -> key.Key:
     if choice != AUTO:
         tonic, mode = choice.split(" ")
         return key.Key(tonic.replace("b", "-") if len(tonic) > 1 else tonic, mode)
@@ -321,6 +367,8 @@ def _fill_voice(target: stream.Stream, pieces, bar_length: Fraction, spell, stem
         else:
             element = chord.Chord([spell(p) for p in event.pitches], quarterLength=_ql(length))
         element.volume.velocity = max(1, min(127, round(event.velocity * 127)))
+        for string, fret in event.frets or ():  # in pitch order, as the chord's notes
+            element.articulations.append(articulations.Fingering(f"{TAB_MARK}{string}:{fret}"))
         if kind:
             element.tie = tie.Tie(kind)
         if stem:

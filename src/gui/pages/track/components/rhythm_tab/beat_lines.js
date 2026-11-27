@@ -15,6 +15,10 @@ const FIT_MERGED_BAD = 4; // merged notes in a bar: full tint
 const FIT_MIN_TINT = 0.15; // weaker than this: not tinted
 const FIT_TINT = [255, 152, 0]; // warm orange
 const FIT_TINT_ALPHA = 0.28; // at full strength
+// problem tint (fretting tab): bars with left-out notes / big stretches / hard jumps
+const PROBLEM_TINT = [229, 57, 53]; // red
+const PROBLEM_TINT_ALPHA = 0.22; // at full strength
+const PROBLEM_FULL = 3; // problems in a bar for the full tint (a left-out note counts double)
 
 // index of the first value >= t in a sorted array
 function lowerBound(values, t) {
@@ -50,6 +54,7 @@ export default {
     downbeats: Array, // seconds, bar starts (bar 1, 2, 3, ...)
     beats_per_bar: Number, // most common, or null
     bar_fit: Array, // optional, flat per bar: [start_sec, end_sec, error_beats, merged, free (0/1), ...]
+    problems: Array, // optional, flat per hard bar: [start_sec, end_sec, left_out, stretches, jumps, ...]
   },
   data() {
     return { viewTime: 0, viewZoom: 1 };
@@ -62,6 +67,8 @@ export default {
       if (bpm) parts.push(`${Math.round(bpm)} BPM here`);
       const fit = this.fitAt(this.viewTime);
       if (fit) parts.push(fit);
+      const problem = this.problemAt(this.viewTime);
+      if (problem) parts.push(problem);
       return parts.length ? parts.join(" · ") : "No beats found";
     },
   },
@@ -69,6 +76,7 @@ export default {
     beats() { this.draw(); },
     downbeats() { this.draw(); },
     bar_fit() { this.draw(); },
+    problems() { this.draw(); },
   },
   mounted() {
     this.host = this.$el.closest("[data-audio-view]");
@@ -128,6 +136,21 @@ export default {
       }
       return null;
     },
+    // info text for a hard bar at time t (only when problems are given)
+    problemAt(t) {
+      const p = this.problems || [];
+      for (let i = 0; i < p.length; i += 5) {
+        if (p[i] <= t && t < p[i + 1]) {
+          const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+          const parts = [];
+          if (p[i + 2]) parts.push(plural(p[i + 2], "note left out", "notes left out"));
+          if (p[i + 3]) parts.push(plural(p[i + 3], "big stretch", "big stretches"));
+          if (p[i + 4]) parts.push(plural(p[i + 4], "hard jump", "hard jumps"));
+          return parts.join(", ") + " here";
+        }
+      }
+      return null;
+    },
     // [left x, width] of the time area: where the waveforms are drawn
     timeArea(width) {
       const wave = this.$refs.area.querySelector("[data-waveform] canvas");
@@ -176,6 +199,17 @@ export default {
         ctx.fillStyle = `rgba(${FIT_TINT.join(", ")}, ${(s * FIT_TINT_ALPHA).toFixed(3)})`;
         const x = toX(fit[i]);
         ctx.fillRect(x, NUMBER_STRIP, toX(fit[i + 1]) - x, height - NUMBER_STRIP);
+      }
+
+      // bars that are hard to play: a red tint
+      const problems = this.problems || [];
+      for (let i = 0; i < problems.length; i += 5) {
+        if (problems[i + 1] < start || problems[i] > end) continue;
+        const count = 2 * problems[i + 2] + problems[i + 3] + problems[i + 4];
+        const s = Math.min(1, 0.35 + (0.65 * (count - 1)) / (PROBLEM_FULL - 1));
+        ctx.fillStyle = `rgba(${PROBLEM_TINT.join(", ")}, ${(s * PROBLEM_TINT_ALPHA).toFixed(3)})`;
+        const x = toX(problems[i]);
+        ctx.fillRect(x, NUMBER_STRIP, toX(problems[i + 1]) - x, height - NUMBER_STRIP);
       }
 
       // beat lines (over the lanes only), left out when they would be a blur

@@ -4,14 +4,16 @@ from core.actions.track import load_track_metadata, track_exists
 from core.models.track import Track
 from gui import state
 from gui.pages.track.components.audio_tab.audio_tab import audio_tab
+from gui.pages.track.components.fretting_tab.fretting_tab import FrettingTab
 from gui.pages.track.components.notes_tab.notes_tab import NotesTab
 from gui.pages.track.components.quantized_tab.quantized_tab import QuantizedTab
 from gui.pages.track.components.rhythm_tab.rhythm_tab import RhythmTab
 from gui.pages.track.components.sheet_music_tab.sheet_music_tab import SheetMusicTab
+from gui.pages.track.components.tab_sheet_tab.tab_sheet_tab import TabSheetTab
 from gui.pages.track.components.track_header import track_header
 
 
-def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab, QuantizedTab, SheetMusicTab]:
+def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab, QuantizedTab, SheetMusicTab, FrettingTab, TabSheetTab]:
     async def tab_changed(e) -> None:
         if e.value == "Notes":
             await notes_tab.show()  # built on first open; brings the notes up to date every time
@@ -21,6 +23,10 @@ def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab, QuantizedTab, SheetMu
             await quantized_tab.show()  # built on first open; quantizes again every time
         elif e.value == "Sheet Music":
             sheet_music_tab.show()  # built on first open; reloads the score if it was generated again
+        elif e.value == "Fretting":
+            fretting_tab.show()  # built on first open; reloads the fretting if it was calculated again
+        elif e.value == "Tab":
+            tab_sheet_tab.show()  # built on first open; reloads the tab if it was generated again
 
     with ui.tabs(on_change=tab_changed).classes("w-full") as tabs:
         audio_tab_handle = ui.tab("Audio").classes("w-full")
@@ -28,6 +34,8 @@ def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab, QuantizedTab, SheetMu
         rhythm_tab_handle = ui.tab("Rhythm").classes("w-full")
         quantized_tab_handle = ui.tab("Quantized").classes("w-full")
         sheet_music_tab_handle = ui.tab("Sheet Music").classes("w-full")
+        fretting_tab_handle = ui.tab("Fretting").classes("w-full")
+        tab_sheet_tab_handle = ui.tab("Tab").classes("w-full")
     with ui.tab_panels(tabs, value=audio_tab_handle).classes("w-full"):
         with ui.tab_panel(audio_tab_handle):
             audio_tab(track)
@@ -39,7 +47,11 @@ def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab, QuantizedTab, SheetMu
             quantized_tab = QuantizedTab(track)
         with ui.tab_panel(sheet_music_tab_handle):
             sheet_music_tab = SheetMusicTab(track)
-    return notes_tab, rhythm_tab, quantized_tab, sheet_music_tab
+        with ui.tab_panel(fretting_tab_handle):
+            fretting_tab = FrettingTab(track)
+        with ui.tab_panel(tab_sheet_tab_handle):
+            tab_sheet_tab = TabSheetTab(track)
+    return notes_tab, rhythm_tab, quantized_tab, sheet_music_tab, fretting_tab, tab_sheet_tab
 
 
 @ui.page("/track/{track_id}")
@@ -66,11 +78,23 @@ def track_details(track_id: str) -> None:
         if sheet_music_tab.built:  # not opened yet: it loads the score when it is
             sheet_music_tab.show()
 
+    async def fretting_calculated() -> None:
+        if fretting_tab.built:  # not opened yet: it loads the fretting when it is
+            fretting_tab.show()
+        if tab_sheet_tab.built:  # its out-of-date notice
+            tab_sheet_tab.show()
+
+    async def tab_generated() -> None:
+        if tab_sheet_tab.built:  # not opened yet: it loads the tab when it is
+            tab_sheet_tab.show()
+
     track_header(
         track,
         on_notes_calculated=notes_calculated,
         on_rhythm_calculated=rhythm_calculated,
         on_sheet_music_generated=sheet_music_generated,
+        on_fretting_calculated=fretting_calculated,
+        on_tab_generated=tab_generated,
     )
     ui.separator()
-    notes_tab, rhythm_tab, quantized_tab, sheet_music_tab = track_tabs(track)
+    notes_tab, rhythm_tab, quantized_tab, sheet_music_tab, fretting_tab, tab_sheet_tab = track_tabs(track)

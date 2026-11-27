@@ -1,0 +1,311 @@
+// Tab roll: the fretting over time. One lane per string (highest on top, its tuning on the left), each note
+// its fret number at its start on its string + a faint bar for how long it sounds, a hand-position lane
+// below the strings, notes that were left out as red marks in a strip above them. Hover a note for what it is.
+// Lives inside an AudioView (audio_view.js) and follows its "viewchange" event like the piano roll, lining
+// up with the waveform canvases below it (measured).
+const LEFT_STRIP = 14; // px above the strings: left-out notes
+const STRING_LANE = 24; // px per string
+const HAND_LANE = 20; // px below the strings: the hand position
+const NUMBERS_MIN_PX_PER_SEC = 50; // zoomed out further: fret numbers become small marks
+const HOVER_PX = 8; // how close to a fret number / mark counts as on it
+const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const LEFT_OUT_COLOR = "#e53935";
+
+function noteName(midi) {
+  return `${NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
+}
+
+export default {
+  template: `
+    <div ref="box" :style="{ position: 'relative', width: '100%', minWidth: 0, height: totalHeight + 'px' }"
+         @mousemove="onMove" @mouseleave="hover = null">
+      <canvas ref="canvas" style="position: absolute; inset: 0; width: 100%; height: 100%"></canvas>
+      <div v-if="hover" class="text-caption"
+           :style="{ position: 'absolute', left: hover.x + 'px', top: hover.y + 'px', pointerEvents: 'none',
+                     background: 'rgba(33, 33, 33, 0.92)', color: 'white', padding: '2px 6px', borderRadius: '4px',
+                     whiteSpace: 'nowrap', zIndex: 10 }">{{ hover.text }}</div>
+    </div>
+  `,
+  props: {
+    duration: Number, // seconds
+    strings: Array, // open strings' names, low -> high (without the capo)
+    capo: Number,
+    notes: Array, // flat: [start_sec, end_sec, string (1 = highest), fret, pitch, bass (0/1), ...]
+    left_out: Array, // flat: [start_sec, end_sec, pitch, out of range (0/1), ...]
+    hand: Array, // flat per step: [start_sec, position, reach, fretted (0/1), ...]
+  },
+  data() {
+    return { viewTime: 0, viewZoom: 1, viewSegments: [], hover: null };
+  },
+  computed: {
+    count() { return (this.strings || []).length || 6; },
+    totalHeight() { return LEFT_STRIP + this.count * STRING_LANE + HAND_LANE; },
+  },
+  watch: {
+    notes() { this.draw(); },
+    left_out() { this.draw(); },
+    hand() { this.draw(); },
+    strings() { this.$nextTick(this.draw); },
+    capo() { this.draw(); },
+  },
+  mounted() {
+    this.host = this.$el.closest("[data-audio-view]");
+    this.resizeObserver = new ResizeObserver(() => this.draw());
+    if (this.host) {
+      this.onView = (e) => {
+        this.viewTime = e.detail.time;
+        this.viewZoom = e.detail.zoom;
+        this.viewSegments = e.detail.segments;
+        this.hover = null;
+        this.draw();
+      };
+      this.host.addEventListener("viewchange", this.onView);
+      if (this.host.audioView) {
+        this.viewTime = this.host.audioView.time;
+        this.viewZoom = this.host.audioView.zoom;
+        this.viewSegments = this.host.audioView.segments;
+      }
+      this.resizeObserver.observe(this.host); // the waveforms can move: stay aligned
+    }
+    this.resizeObserver.observe(this.$refs.box);
+    this.draw();
+  },
+  unmounted() {
+    this.resizeObserver.disconnect();
+    if (this.host) this.host.removeEventListener("viewchange", this.onView);
+  },
+  methods: {
+    // [left x, width] of the time area: where the waveforms below are drawn
+    timeArea(width) {
+      const wave = this.host && this.host.querySelector("[data-waveform] canvas");
+      if (wave) {
+        const own = this.$refs.canvas.getBoundingClientRect();
+        const r = wave.getBoundingClientRect();
+        if (r.width > 0) return [r.left - own.left, r.width];
+      }
+      return [40, width - 40];
+    },
+    // seconds <-> x for the current view
+    mapping(width) {
+      const [x0, areaWidth] = this.timeArea(width);
+      const visible = this.duration / this.viewZoom;
+      const start = this.viewTime - visible / 2;
+      const secPerPx = visible / areaWidth;
+      return { x0, areaWidth, start, visible, secPerPx, toX: (t) => x0 + (t - start) / secPerPx };
+    },
+    laneY(string) { // middle of a string's lane (1 = highest, on top)
+      return LEFT_STRIP + (string - 0.5) * STRING_LANE;
+    },
+    draw() {
+      const canvas = this.$refs.canvas;
+      if (!canvas) return;
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (width === 0 || height === 0) return; // not visible yet (e.g. inside a hidden tab)
+
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      if (!this.duration) return;
+
+      const { x0, areaWidth, start, visible, secPerPx, toX } = this.mapping(width);
+      const n = this.count;
+      const names = this.strings || [];
+      const stringsBottom = LEFT_STRIP + n * STRING_LANE;
+      const color = getComputedStyle(document.body).getPropertyValue("--q-primary").trim() || "#1976d2";
+
+      // ----- labels (left strip): tuning per string, "hand", the capo -----
+      const labelWidth = Math.max(0, x0 - 4);
+      if (labelWidth > 0) {
+        ctx.fillStyle = "#fafafa";
+        ctx.fillRect(0, 0, labelWidth, height);
+        ctx.font = "11px sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#424242";
+        for (let s = 1; s <= n; s++) {
+          const name = names[n - s];
+          if (name) ctx.fillText(name, labelWidth - 4, this.laneY(s));
+        }
+        ctx.fillStyle = "#757575";
+        ctx.fillText("hand", labelWidth - 4, stringsBottom + HAND_LANE / 2);
+        if (this.capo) ctx.fillText(`capo ${this.capo}`, labelWidth - 4, LEFT_STRIP / 2 + 1);
+        ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+        ctx.fillRect(labelWidth - 1, 0, 1, height);
+      }
+
+      // ----- time area -----
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, 0, areaWidth, height);
+      ctx.clip();
+      const tFirst = start;
+      const tLast = start + visible;
+
+      // before the start / after the end of the track
+      ctx.fillStyle = "rgba(128, 128, 128, 0.15)";
+      const songStartX = toX(0);
+      const songEndX = toX(this.duration);
+      if (songStartX > x0) ctx.fillRect(x0, 0, songStartX - x0, height);
+      if (songEndX < x0 + areaWidth) ctx.fillRect(songEndX, 0, x0 + areaWidth - songEndX, height);
+
+      // region tint (same "topmost wins" pieces as the waveforms)
+      ctx.globalAlpha = 0.12;
+      for (const segment of this.viewSegments || []) {
+        const a = Math.max(x0, Math.round(toX(segment.start)));
+        const b = Math.min(x0 + areaWidth, Math.round(toX(segment.end)));
+        if (b <= a) continue;
+        ctx.fillStyle = segment.color;
+        ctx.fillRect(a, 0, b - a, height);
+      }
+      ctx.globalAlpha = 1;
+
+      // string lines (lower strings a bit thicker, like real strings)
+      for (let s = 1; s <= n; s++) {
+        ctx.fillStyle = "rgba(97, 97, 97, 0.55)";
+        const thick = 1 + (s - 1) / Math.max(1, n - 1);
+        ctx.fillRect(x0, Math.round(this.laneY(s) - thick / 2), areaWidth, thick);
+      }
+      // the hand lane's border
+      ctx.fillStyle = "rgba(0, 0, 0, 0.15)";
+      ctx.fillRect(x0, stringsBottom, areaWidth, 1);
+
+      const notes = this.notes || [];
+      const numbers = 1 / secPerPx >= NUMBERS_MIN_PX_PER_SEC;
+
+      // how long each note sounds: a faint bar on its string
+      ctx.globalAlpha = 0.28;
+      ctx.fillStyle = color;
+      for (let i = 0; i < notes.length; i += 6) {
+        const s = notes[i];
+        const e = notes[i + 1];
+        if (e < tFirst || s > tLast) continue;
+        const x = toX(s);
+        ctx.fillRect(x, this.laneY(notes[i + 2]) - 4, Math.max(1, (e - s) / secPerPx), 8);
+      }
+      ctx.globalAlpha = 1;
+
+      // fret numbers (or small marks when zoomed far out)
+      ctx.font = "bold 12px sans-serif";
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "center";
+      for (let i = 0; i < notes.length; i += 6) {
+        const s = notes[i];
+        if (s < tFirst - 1 || s > tLast) continue;
+        const x = toX(s);
+        const y = this.laneY(notes[i + 2]);
+        if (!numbers) {
+          ctx.fillStyle = color;
+          ctx.fillRect(x - 1, y - 5, 2, 10);
+          continue;
+        }
+        const text = String(notes[i + 3]);
+        const w = ctx.measureText(text).width + 4;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x - w / 2, y - 8, w, 16);
+        ctx.fillStyle = "#212121";
+        ctx.fillText(text, x, y + 1);
+      }
+
+      // left-out notes: red marks in the strip above the strings
+      const leftOut = this.left_out || [];
+      ctx.fillStyle = LEFT_OUT_COLOR;
+      for (let i = 0; i < leftOut.length; i += 4) {
+        const s = leftOut[i];
+        if (s < tFirst - 1 || s > tLast) continue;
+        const x = toX(s);
+        ctx.beginPath(); // a small triangle pointing down at the strings
+        ctx.moveTo(x - 4, 2);
+        ctx.lineTo(x + 4, 2);
+        ctx.lineTo(x, LEFT_STRIP - 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // hand lane: one block per stretch of steps at the same position, "5-8" in it
+      const hand = this.hand || [];
+      ctx.font = "11px sans-serif";
+      let b = 0;
+      while (b < hand.length) {
+        let e = b + 4;
+        let fretted = hand[b + 3];
+        while (e < hand.length && hand[e + 1] === hand[b + 1]) {
+          fretted = fretted || hand[e + 3];
+          e += 4;
+        }
+        const a = hand[b];
+        const z = e < hand.length ? hand[e] : this.duration;
+        if (z >= tFirst && a <= tLast) {
+          const xa = toX(a);
+          const xb = toX(z);
+          ctx.fillStyle = fretted ? "rgba(25, 118, 210, 0.12)" : "rgba(128, 128, 128, 0.08)";
+          ctx.fillRect(xa, stringsBottom + 2, Math.max(1, xb - xa - 1), HAND_LANE - 4);
+          ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+          ctx.fillRect(xa, stringsBottom + 2, 1, HAND_LANE - 4);
+          const label = fretted ? `${hand[b + 1]}-${hand[b + 2]}` : "open";
+          if (xb - xa > ctx.measureText(label).width + 8) {
+            ctx.fillStyle = fretted ? "#424242" : "#9e9e9e";
+            ctx.textAlign = "left";
+            ctx.fillText(label, Math.max(xa, x0) + 4, stringsBottom + HAND_LANE / 2);
+          }
+        }
+        b = e;
+      }
+
+      // playhead: the current time is always at the center
+      ctx.fillStyle = "#e53935";
+      ctx.fillRect(Math.round(x0 + areaWidth / 2), 0, 2, height);
+      ctx.restore();
+    },
+
+    // ---------- hover ----------
+
+    onMove(e) {
+      if (e.buttons) { this.hover = null; return; } // dragging the view
+      const box = this.$refs.box.getBoundingClientRect();
+      const mx = e.clientX - box.left;
+      const my = e.clientY - box.top;
+      const { x0, areaWidth, start, secPerPx, toX } = this.mapping(this.$refs.canvas.clientWidth);
+      if (mx < x0 || mx > x0 + areaWidth) { this.hover = null; return; }
+      const text = my < LEFT_STRIP ? this.leftOutAt(mx, toX) : this.noteAt(mx, my, start + (mx - x0) * secPerPx, toX);
+      if (!text) { this.hover = null; return; }
+      const flip = mx > box.width - 260; // near the right edge: show it left of the mouse
+      this.hover = { text, x: flip ? mx - 250 : mx + 12, y: Math.max(0, my - 26) };
+    },
+    leftOutAt(mx, toX) {
+      const leftOut = this.left_out || [];
+      let best = null;
+      for (let i = 0; i < leftOut.length; i += 4) {
+        const d = Math.abs(toX(leftOut[i]) - mx);
+        if (d <= HOVER_PX && (!best || d < best.d)) best = { d, i };
+      }
+      if (!best) return null;
+      const i = best.i;
+      const why = leftOut[i + 3] ? "out of range of the strings / frets" : "didn't fit the hand with the others";
+      return `Left out: ${noteName(leftOut[i + 2])} (${why})`;
+    },
+    noteAt(mx, my, t, toX) { // t: seconds under the mouse
+      const string = Math.floor((my - LEFT_STRIP) / STRING_LANE) + 1;
+      if (string < 1 || string > this.count) return null;
+      const notes = this.notes || [];
+      let near = null; // a fret number under the mouse
+      let ringing = null; // else: the note sounding there
+      for (let i = 0; i < notes.length; i += 6) {
+        if (notes[i + 2] !== string) continue;
+        const d = Math.abs(toX(notes[i]) - mx);
+        if (d <= HOVER_PX && (!near || d < near.d)) near = { d, i };
+        if (notes[i] <= t && t <= notes[i + 1]) ringing = i;
+      }
+      const i = near ? near.i : ringing;
+      if (i === null) return null;
+      const fret = notes[i + 3];
+      const where = fret === 0 ? (this.capo ? "open (at the capo)" : "open") : `fret ${fret}`;
+      const neck = fret && this.capo ? ` (${fret + this.capo} on the neck)` : "";
+      const voice = notes[i + 5] ? "bass" : "melody";
+      return `${noteName(notes[i + 4])}: string ${string}, ${where}${neck} · ${voice}`;
+    },
+  },
+};

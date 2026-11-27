@@ -8,7 +8,13 @@ from core.actions.quantize import load_quantized, region_quantize_settings
 from core.actions.region import get_regions
 from core.actions.rhythm import load_rhythm
 from core.actions.track import get_track_folder, load_track_metadata
-from core.constants import TRACK_SHEET_MUSIC_FILENAME, TRACK_SHEET_MUSIC_SETTINGS_FILENAME
+from core.constants import (
+    TRACK_QUANTIZED_FILENAME,
+    TRACK_RHYTHM_FILENAME,
+    TRACK_SHEET_MUSIC_FILENAME,
+    TRACK_SHEET_MUSIC_SETTINGS_FILENAME,
+)
+from core.fingerprint import fingerprint
 from core.models.rhythm import Rhythm
 from core.serialize import class_from_dict, dict_from_class
 from core.sheet_music.settings import SheetMusicSettings
@@ -34,6 +40,44 @@ def load_sheet_music_settings(project_folder: str, track_id: str) -> SheetMusicS
     return class_from_dict(SheetMusicSettings, orjson.loads(file.read_bytes()).get("settings", {}))
 
 
+def _inputs_fingerprint(project_folder: str, track_id: str, settings: SheetMusicSettings) -> str:
+    """What the score is made from: the quantized notes, the rhythm (tempo), the settings, the title (the
+    track's name when the settings leave it empty) and which regions are in free time."""
+    folder = get_track_folder(project_folder, track_id)
+    track = load_track_metadata(project_folder, track_id)
+    return fingerprint(
+        [folder / TRACK_QUANTIZED_FILENAME, folder / TRACK_RHYTHM_FILENAME],
+        {
+            "settings": dict_from_class(settings),
+            "title": settings.title.strip() or track.name,
+            "free_regions": sorted(_free_regions(project_folder, track_id)),
+        },
+    )
+
+
+def _free_regions(project_folder: str, track_id: str) -> set[str]:
+    track = load_track_metadata(project_folder, track_id)
+    return {
+        region.guid
+        for region in get_regions(track, project_folder)
+        if region_quantize_settings(region).free_time
+    }
+
+
+def sheet_music_out_of_date(project_folder: str, track_id: str) -> bool:
+    """The score's inputs changed since it was generated (also True for a score saved without a
+    fingerprint, from before there were any). False when there is no score."""
+    if not has_sheet_music(project_folder, track_id):
+        return False
+    file = _settings_file(project_folder, track_id)
+    saved = orjson.loads(file.read_bytes()) if file.is_file() else {}
+    stored = saved.get("fingerprint")
+    if not stored:
+        return True
+    settings = class_from_dict(SheetMusicSettings, saved.get("settings", {}))
+    return stored != _inputs_fingerprint(project_folder, track_id, settings)
+
+
 def median_tempo(rhythm: Rhythm) -> float | None:
     """The rhythm's typical tempo (BPM): from the median beat spacing. None under 2 beats."""
     if len(rhythm.beats) < 2:
@@ -53,11 +97,8 @@ def generate_sheet_music(project_folder: str, track_id: str, settings: SheetMusi
     if quantized is None or rhythm is None:
         raise ValueError("The track has no quantized notes yet")
     track = load_track_metadata(project_folder, track_id)
-    free_regions = {
-        region.guid
-        for region in get_regions(track, project_folder)
-        if region_quantize_settings(region).free_time
-    }
+    free_regions = _free_regions(project_folder, track_id)
+    stamp = _inputs_fingerprint(project_folder, track_id, settings)  # of the inputs as read here
     score = build_score(
         quantized,
         settings,
@@ -73,6 +114,7 @@ def generate_sheet_music(project_folder: str, track_id: str, settings: SheetMusi
     os.replace(tmp, file)
     settings_file = _settings_file(project_folder, track_id)
     tmp = settings_file.with_suffix(".tmp")
-    tmp.write_bytes(orjson.dumps({"settings": dict_from_class(settings)}, option=orjson.OPT_INDENT_2))
+    saved = {"settings": dict_from_class(settings), "fingerprint": stamp}
+    tmp.write_bytes(orjson.dumps(saved, option=orjson.OPT_INDENT_2))
     os.replace(tmp, settings_file)
     return file

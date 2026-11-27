@@ -103,6 +103,12 @@ export default {
                     style="flex: 1" />
         </div>
         <q-space />
+        <q-btn-toggle v-if="tab" v-model="staves" dense no-caps unelevated toggle-color="primary"
+                      @update:model-value="applyView"
+                      :options="[{ label: 'Tab + notation', value: 'both' }, { label: 'Tab only', value: 'tab' }]">
+          <q-tooltip>Tab + notation: the notes on a staff above the tab. Tab only: the tab with the rhythm
+            (stems and beams) under the fret numbers. Export PDF saves what is shown.</q-tooltip>
+        </q-btn-toggle>
         <q-select v-model="zoom" :options="zoomOptions" emit-value map-options dense options-dense
                   label="Zoom" style="width: 90px" @update:model-value="applyView" />
         <q-btn-toggle v-model="layout" dense no-caps unelevated toggle-color="primary" @update:model-value="applyView"
@@ -128,6 +134,7 @@ export default {
   `,
   props: {
     url: String, // the MusicXML
+    tab: Boolean, // a tab (string + fret on every note): the Tab + notation / Tab only switch
   },
   data() {
     return {
@@ -145,6 +152,7 @@ export default {
       zoom: 1,
       zoomOptions: ZOOMS.map((z) => ({ label: Math.round(z * 100) + "%", value: z })),
       layout: "page",
+      staves: "both", // tabs only: "both" (Tab + notation) / "tab" (Tab only)
       hasScore: false, // a score is loaded (Export PDF can run)
       printing: false, // the print copy is being drawn / the print dialog is open
     };
@@ -175,9 +183,10 @@ export default {
       },
       display: {
         layoutMode: this.layoutMode(),
-        staveProfile: at.StaveProfile.Score, // standard notation only (no tab)
+        staveProfile: this.staveProfile(),
         scale: this.zoom,
       },
+      notation: { rhythmMode: this.rhythmMode() },
       player: {
         playerMode: at.PlayerMode.EnabledSynthesizer, // plays the notes as written
         soundFont: ALPHATAB_BASE + "soundfont/sonivox.sf2",
@@ -212,6 +221,17 @@ export default {
       const modes = this.at.LayoutMode;
       return this.layout === "horizontal" ? modes.Horizontal : modes.Page;
     },
+    // sheet music: standard notation only; tab: notation + tab, or the tab only
+    staveProfile() {
+      const profiles = this.at.StaveProfile;
+      if (!this.tab) return profiles.Score;
+      return this.staves === "tab" ? profiles.Tab : profiles.ScoreTab;
+    },
+    // the rhythm under the fret numbers: only without the notation staff (there it shows the rhythm)
+    rhythmMode() {
+      const modes = this.at.TabRhythmMode;
+      return this.tab && this.staves === "tab" ? modes.ShowWithBeams : modes.Hidden;
+    },
     load() {
       if (!this.api || !this.url) return;
       this.hasScore = false;
@@ -226,6 +246,8 @@ export default {
       if (!this.api) return;
       this.api.settings.display.scale = this.zoom;
       this.api.settings.display.layoutMode = this.layoutMode();
+      this.api.settings.display.staveProfile = this.staveProfile();
+      this.api.settings.notation.rhythmMode = this.rhythmMode();
       this.api.updateSettings();
       this.api.render();
     },
@@ -259,10 +281,11 @@ export default {
         },
         display: {
           layoutMode: at.LayoutMode.Page, // pages, also when the screen shows the horizontal layout
-          staveProfile: at.StaveProfile.Score,
+          staveProfile: this.staveProfile(), // what the screen shows
           scale: 0.8,
           stretchForce: 0.8,
         },
+        notation: { rhythmMode: this.rhythmMode() },
         player: { playerMode: at.PlayerMode.Disabled, enableCursor: false },
       });
       this.printJob = { box, api: printApi, title: document.title };
@@ -293,7 +316,7 @@ export default {
       }
       const job = this.printJob;
       const score = this.api.score;
-      const title = (score && score.title) || "Sheet music";
+      const title = (score && score.title) || (this.tab ? "Tab" : "Sheet music");
       const exporter = window.pywebview && window.pywebview.api && window.pywebview.api.export_pdf;
       if (exporter) {
         // the app's window: "Save as" dialog, then WebView2 prints the page straight into that PDF file

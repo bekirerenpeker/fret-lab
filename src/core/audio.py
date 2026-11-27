@@ -12,17 +12,25 @@ from scipy.signal import resample_poly
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
-def convert_to_wav(input_file: str, output_wav: str | Path) -> None:
+def convert_to_wav(
+    input_file: str | Path, output_wav: str | Path, start_sec: float | None = None, end_sec: float | None = None
+) -> None:
     """Convert any audio/video file ffmpeg can read into a 16-bit PCM WAV.
 
     Video is dropped; sample rate and channels are kept as in the original.
+    start_sec / end_sec: only keep that part (None = from the beginning / to the end).
     Raises RuntimeError with ffmpeg's error message if the conversion fails.
     """
+    # seeking before -i is fast, and exact for audio; -t = how long the kept part is
+    seek = ["-ss", f"{start_sec:.3f}"] if start_sec else []
+    length = ["-t", f"{end_sec - (start_sec or 0):.3f}"] if end_sec is not None else []
     result = subprocess.run(
         [
             imageio_ffmpeg.get_ffmpeg_exe(),  # the ffmpeg bundled with the pip package
             "-y",  # overwrite output if it exists
+            *seek,
             "-i", str(input_file),
+            *length,
             "-vn",  # no video
             "-c:a", "pcm_s16le",  # 16-bit PCM WAV
             str(output_wav),

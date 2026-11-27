@@ -1,4 +1,5 @@
 import shutil
+import tempfile
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,6 +15,9 @@ from core.constants import (
 )
 from core.models.track import Track, TrackAudio, TrackSource
 from core.serialize import class_from_dict
+from core.youtube import CancelFn as YoutubeCancelFn
+from core.youtube import ProgressFn as YoutubeProgressFn
+from core.youtube import VideoInfo, YoutubeCancelled, download_audio
 
 
 def _tracks_folder(projectFolder: str) -> Path:
@@ -89,6 +93,60 @@ def delete_track(projectFolder: str, trackId: str) -> None:
 
 def create_track_from_file(projectFolder: str, mediaFile: str, name: str) -> Track:
     """Create a new track from any audio/video file: <projectFolder>/tracks/<trackId>/audio.wav + track.json."""
+    return _create_track(projectFolder, mediaFile, name, TrackSource(type="file", original=str(Path(mediaFile).resolve())))
+
+
+def create_track_from_youtube(
+    projectFolder: str,
+    url: str,
+    start_sec: float | None,
+    end_sec: float | None,
+    name: str | None,
+    *,
+    on_progress: YoutubeProgressFn | None = None,
+    should_cancel: YoutubeCancelFn | None = None,
+) -> Track:
+    """Create a new track from a YouTube video's audio, optionally only start_sec..end_sec of it.
+
+    name None / empty = the video's title. Raises ValueError (bad link, times outside the video, ...)
+    or YoutubeCancelled; nothing is left behind then.
+    """
+
+    def check(info: VideoInfo) -> None:
+        if info.duration_sec is None:
+            return
+        length = _format_time(info.duration_sec)
+        if start_sec is not None and start_sec >= info.duration_sec:
+            raise ValueError(f"The start is after the end of the video ({length}).")
+        if end_sec is not None and end_sec > info.duration_sec + 0.5:
+            raise ValueError(f"The end is after the end of the video ({length}).")
+
+    with tempfile.TemporaryDirectory(prefix="fretlab_youtube_") as folder:
+        audio = download_audio(url, Path(folder), on_progress=on_progress, should_cancel=should_cancel, check=check)
+        if should_cancel and should_cancel():
+            raise YoutubeCancelled()
+        source = TrackSource(
+            type="youtube",
+            original={"url": url, "title": audio.info.title, "start_sec": start_sec, "end_sec": end_sec},
+        )
+        return _create_track(projectFolder, audio.file, (name or "").strip() or audio.info.title, source, start_sec, end_sec)
+
+
+def _format_time(seconds: float) -> str:
+    minutes, sec = divmod(int(round(seconds)), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02d}:{sec:02d}" if hours else f"{minutes}:{sec:02d}"
+
+
+def _create_track(
+    projectFolder: str,
+    mediaFile: str | Path,
+    name: str,
+    source: TrackSource,
+    start_sec: float | None = None,
+    end_sec: float | None = None,
+) -> Track:
+    """A new track folder with the media converted to audio.wav (optionally only start..end) + track.json."""
     trackId = str(uuid.uuid4())
     tracksFolder = _tracks_folder(projectFolder)
     tracksFolder.mkdir(exist_ok=True)
@@ -96,7 +154,9 @@ def create_track_from_file(projectFolder: str, mediaFile: str, name: str) -> Tra
     trackFolder.mkdir()
 
     try:
-        convert_to_wav(mediaFile, trackFolder / TRACK_AUDIO_FILENAME)
+        convert_to_wav(mediaFile, trackFolder / TRACK_AUDIO_FILENAME, start_sec, end_sec)
+        if sf.info(trackFolder / TRACK_AUDIO_FILENAME).frames == 0:
+            raise ValueError("The chosen part has no audio.")
     except Exception:
         shutil.rmtree(trackFolder)  # don't leave a half-made track folder behind
         raise
@@ -106,7 +166,7 @@ def create_track_from_file(projectFolder: str, mediaFile: str, name: str) -> Tra
         guid=trackId,
         name=name,
         created_at=datetime.now(UTC).isoformat(),
-        source=TrackSource(type="file", original=str(Path(mediaFile).resolve())),
+        source=source,
         audio=TrackAudio(
             file=TRACK_AUDIO_FILENAME,
             sample_rate=info.samplerate,

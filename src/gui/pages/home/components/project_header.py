@@ -6,6 +6,7 @@ from core.actions.project import create_new_project, load_project_metadata
 from core.actions.track import create_track_from_file
 from gui import state
 from gui.pages.home.components.track_list import track_list
+from gui.pages.home.components.youtube_dialog import youtube_dialog
 from gui.shared.dialogs import MEDIA_FILE_TYPES, pick_file, pick_folder
 from gui.shared.run_action import run_action
 
@@ -61,3 +62,4 @@ def project_header() -> None:
             ui.menu_item("Open project", on_click=_open_project)
             ui.menu_item("New project", on_click=_new_project)
             ui.menu_item("Create track from media", on_click=_create_track_from_media)
+            ui.menu_item("Create track from YouTube…", on_click=lambda: youtube_dialog(track_list.refresh))

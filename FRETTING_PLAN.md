@@ -75,14 +75,29 @@ the out-of-date notice appears (section 8).
    Fingers: with the hand at the lowest fretted fret the index finger takes every note there (barre);
    with the hand lower the index is idle and only 3 fingers play. Notes on adjacent strings on one fret
    share a finger (partial barre, A shape). Stretch = how much wider than one finger per fret (so frets
-   1-4 in first position are no stretch). Holding cost per option: stretch, barres, fretted notes (open
-   strings are cheaper), height on the neck, bass notes on high strings (guitars only), strings in the
-   other order than the pitches, left-out notes.
+   1-4 in first position are no stretch). Holding cost per option: stretch, barres, fingers pressing (a
+   barre = one; open strings are cheaper), height on the neck, bass notes on high strings (guitars only),
+   strings in the other order than the pitches, left-out notes.
 5. **Moving cost** between options of consecutive steps: position change divided by the time between
    them (cheap across rests, expensive in fast runs; staying = free, so arpeggios over a held shape cost
    ~nothing), putting a note on a string that is still ringing (looked up along the previous option's own
    best path, so a bass note placed many steps earlier is protected), same pitch on another string than
-   last time.
+   last time or than a note still ringing.
+   **Shapes**: each path also carries the shape the hand holds: a fret per string and the barre. The
+   barre is the index finger at the hand's fret from the highest string down to some string (2+ notes on
+   that fret, nothing played open in its range); every string under it is held at its fret unless a
+   finger is higher. Other fingers can lie across adjacent strings on one fret. Notes that fit the shape (a
+   fret it holds, an open string neither held nor under the barre, the hand where it is) keep it as it
+   is: free (also their fretted-note cost). Anything else makes a new shape: the new notes + the held
+   fingers that stay inside the hand, in one of two ways the search chooses between: keep every finger
+   that still fits (the barre stays down while the hand stays and nothing is played open under it), or
+   keep only the ones still ringing. Costs: each finger put down, an open string under the old barre
+   (lifts it), ringing notes let go (cut), and a little per step for each finger kept down that isn't
+   ringing or played (so a shape stays only when its fingers get used again, and leftovers come up).
+   Open strings while a shape stays down pay the height of the hand too. Computed once per distinct shape
+   (many kept paths share one). Pass 3 writes each step's shape for the fretboard: a stretch where the
+   shape only grows (same place, nothing let go, no string played open in it gets pressed) is one shape,
+   shown whole from its first step.
 6. **Search** (pass 2, forward): per step, for every option, the cheapest total from any option of the
    step before (numpy: all previous x all current at once) + where it came from; only the best ~200
    options per step are kept (dense chords stay fast). **Pass 3, backward**: from the cheapest last option

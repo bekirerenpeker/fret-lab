@@ -43,10 +43,11 @@ class HandPosition:
     position: int  # the index finger's fret, counted from the capo
     reach: int  # the highest fret it covers there (without moving), counted from the capo
     fretted: bool  # False: only open strings (the hand can be anywhere; this is where it waits)
-    # the shape it holds (strings 1 = highest, frets from the capo); empty in frettings from before these
-    barre: list[int] = field(default_factory=list)  # [fret, from string, to string]: the index finger across
+    # the shape it holds, whole from the first step of its stretch (strings 1 = highest, frets from the capo);
+    # empty in frettings from before these
+    barre: list[int] = field(default_factory=list)  # [fret, 1, last string]: the index finger from the top
     partials: list[list[int]] = field(default_factory=list)  # [[fret, from, to], ...]: one finger, adjacent strings
-    held: list[list[int]] = field(default_factory=list)  # [[string, fret], ...]: fretted notes from before, held
+    held: list[list[int]] = field(default_factory=list)  # [[string, fret], ...]: every string the shape presses
 
 
 @dataclass

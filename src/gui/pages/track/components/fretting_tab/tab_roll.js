@@ -446,9 +446,11 @@ export default {
         }
         ctx.globalAlpha = 1;
       }
-      // held down but no longer sounding: faint dots
+      // the rest of the shape (held, not sounding now; also what it grips for its next notes): faint dots
+      // (not on the barre's own strings: the bar shows them)
       for (const [string, fret] of shape[2] || []) {
         if (sounding.has(string)) continue;
+        if (barre.length === 3 && fret === barre[0] && string >= barre[1] && string <= barre[2]) continue;
         ctx.beginPath();
         ctx.arc(middle(fret + capo), y(string), 4, 0, 2 * Math.PI);
         ctx.fillStyle = "rgba(30, 136, 229, 0.35)";

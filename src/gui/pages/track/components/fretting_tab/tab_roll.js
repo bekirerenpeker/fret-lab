@@ -1,6 +1,9 @@
 // Tab roll: the fretting over time. One lane per string (highest on top, its tuning on the left), each note
 // its fret number at its start on its string + a faint bar for how long it sounds, a hand-position lane
 // below the strings, notes that were left out as red marks in a strip above them. Hover a note for what it is.
+// Above it a fretboard: the hand at the current time (the playhead) as the fretting thinks it is: the hand's
+// frets shaded, the pressed frets as dots (held ones fainter), barres / partial barres as bars, the strings
+// sounding in color (just played brighter than still ringing).
 // Lives inside an AudioView (audio_view.js) and follows its "viewchange" event like the piano roll, lining
 // up with the waveform canvases below it (measured).
 const LEFT_STRIP = 14; // px above the strings: left-out notes
@@ -11,19 +14,32 @@ const HOVER_PX = 8; // how close to a fret number / mark counts as on it
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const LEFT_OUT_COLOR = "#e53935";
 
+// ----- the fretboard -----
+const BOARD_PAD = 9; // px above the highest / below the lowest string
+const BOARD_STRING = 12; // px between strings
+const BOARD_NUMBERS = 14; // px under the board: fret numbers
+const BOARD_OPEN_ROOM = 18; // px left of the nut: open-string marks
+const INLAYS = [3, 5, 7, 9, 12, 15, 17, 19, 21, 24];
+const PLAYED_COLOR = "#ff6d00"; // strings / dots of the notes just played
+const RINGING_COLOR = "#1e88e5"; // still ringing from before
+const IDLE_STRING = "rgba(97, 97, 97, 0.55)";
+
 function noteName(midi) {
   return `${NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
 }
 
 export default {
   template: `
-    <div ref="box" :style="{ position: 'relative', width: '100%', minWidth: 0, height: totalHeight + 'px' }"
-         @mousemove="onMove" @mouseleave="hover = null">
-      <canvas ref="canvas" style="position: absolute; inset: 0; width: 100%; height: 100%"></canvas>
-      <div v-if="hover" class="text-caption"
-           :style="{ position: 'absolute', left: hover.x + 'px', top: hover.y + 'px', pointerEvents: 'none',
-                     background: 'rgba(33, 33, 33, 0.92)', color: 'white', padding: '2px 6px', borderRadius: '4px',
-                     whiteSpace: 'nowrap', zIndex: 10 }">{{ hover.text }}</div>
+    <div style="width: 100%; min-width: 0">
+      <canvas ref="board" :style="{ display: 'block', width: '100%', height: boardHeight + 'px' }"></canvas>
+      <div ref="box" :style="{ position: 'relative', width: '100%', minWidth: 0, height: totalHeight + 'px' }"
+           @mousemove="onMove" @mouseleave="hover = null">
+        <canvas ref="canvas" style="position: absolute; inset: 0; width: 100%; height: 100%"></canvas>
+        <div v-if="hover" class="text-caption"
+             :style="{ position: 'absolute', left: hover.x + 'px', top: hover.y + 'px', pointerEvents: 'none',
+                       background: 'rgba(33, 33, 33, 0.92)', color: 'white', padding: '2px 6px', borderRadius: '4px',
+                       whiteSpace: 'nowrap', zIndex: 10 }">{{ hover.text }}</div>
+      </div>
     </div>
   `,
   props: {
@@ -33,6 +49,8 @@ export default {
     notes: Array, // flat: [start_sec, end_sec, string (1 = highest), fret, pitch, bass (0/1), ...]
     left_out: Array, // flat: [start_sec, end_sec, pitch, out of range (0/1), ...]
     hand: Array, // flat per step: [start_sec, position, reach, fretted (0/1), ...]
+    shapes: Array, // per step: [barre [fret, from, to] or [], partials [[fret, from, to], ...], held [[string, fret], ...]]
+    max_fret: Number, // the highest fret on the neck (not counted from the capo)
   },
   data() {
     return { viewTime: 0, viewZoom: 1, viewSegments: [], hover: null };
@@ -40,11 +58,14 @@ export default {
   computed: {
     count() { return (this.strings || []).length || 6; },
     totalHeight() { return LEFT_STRIP + this.count * STRING_LANE + HAND_LANE; },
+    boardHeight() { return 2 * BOARD_PAD + (this.count - 1) * BOARD_STRING + BOARD_NUMBERS; },
   },
   watch: {
     notes() { this.draw(); },
     left_out() { this.draw(); },
     hand() { this.draw(); },
+    shapes() { this.draw(); },
+    max_fret() { this.draw(); },
     strings() { this.$nextTick(this.draw); },
     capo() { this.draw(); },
   },
@@ -97,6 +118,10 @@ export default {
       return LEFT_STRIP + (string - 0.5) * STRING_LANE;
     },
     draw() {
+      this.drawRoll();
+      this.drawBoard();
+    },
+    drawRoll() {
       const canvas = this.$refs.canvas;
       if (!canvas) return;
       const width = canvas.clientWidth;
@@ -259,6 +284,181 @@ export default {
       ctx.fillStyle = "#e53935";
       ctx.fillRect(Math.round(x0 + areaWidth / 2), 0, 2, height);
       ctx.restore();
+    },
+
+    // ---------- the fretboard ----------
+
+    // the step sounding at time t (the last one started), -1 before the first
+    stepAt(t) {
+      const hand = this.hand || [];
+      let lo = 0;
+      let hi = hand.length / 4 - 1;
+      let found = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (hand[mid * 4] <= t + 1e-6) { found = mid; lo = mid + 1; } else hi = mid - 1;
+      }
+      return found;
+    },
+    drawBoard() {
+      const canvas = this.$refs.board;
+      const rollCanvas = this.$refs.canvas;
+      if (!canvas || !rollCanvas) return;
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (width === 0 || height === 0) return;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const n = this.count;
+      const names = this.strings || [];
+      const capo = this.capo || 0;
+      const maxFret = Math.max(this.max_fret || 19, capo + 1);
+      const [x0, areaWidth] = this.timeArea(rollCanvas.clientWidth);
+      const left = x0 + BOARD_OPEN_ROOM; // the nut
+      const right = x0 + areaWidth - 8; // the end of the board (a bit past the last fret)
+      const scale = (right - left) / (1 - Math.pow(2, -(maxFret + 0.6) / 12));
+      const wire = (f) => left + (1 - Math.pow(2, -f / 12)) * scale; // fret f's wire (0 = the nut)
+      const middle = (f) => (wire(f - 1) + wire(f)) / 2; // where a finger presses fret f
+      const y = (s) => BOARD_PAD + (s - 1) * BOARD_STRING; // string s (1 = highest, on top)
+      const top = y(1) - BOARD_PAD / 2;
+      const bottom = y(n) + BOARD_PAD / 2;
+
+      // labels: the tuning, as the roll below
+      const labelWidth = Math.max(0, x0 - 4);
+      if (labelWidth > 0) {
+        ctx.fillStyle = "#fafafa";
+        ctx.fillRect(0, 0, labelWidth, height);
+        ctx.font = "10px sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#424242";
+        for (let s = 1; s <= n; s++) {
+          const name = names[n - s];
+          if (name) ctx.fillText(name, labelWidth - 4, y(s));
+        }
+        ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+        ctx.fillRect(labelWidth - 1, 0, 1, height);
+      }
+
+      // the board, inlays, frets, nut, fret numbers
+      ctx.fillStyle = "#f4efe8";
+      ctx.fillRect(left, top, right - left, bottom - top);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.13)";
+      for (const f of INLAYS) {
+        if (f > maxFret) continue;
+        const cy = (top + bottom) / 2;
+        for (const dy of f % 12 === 0 ? [-BOARD_STRING, BOARD_STRING] : [0]) {
+          ctx.beginPath();
+          ctx.arc(middle(f), cy + dy, 3.5, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+      }
+      ctx.fillStyle = "rgba(0, 0, 0, 0.3)";
+      for (let f = 1; f <= maxFret; f++) ctx.fillRect(Math.round(wire(f)), top, 1.5, bottom - top);
+      ctx.fillStyle = "#424242";
+      ctx.fillRect(left - 3, top, 3, bottom - top);
+      ctx.font = "10px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#757575";
+      for (const f of INLAYS) if (f <= maxFret) ctx.fillText(String(f), middle(f), bottom + BOARD_NUMBERS / 2 + 1);
+
+      // what the hand does now
+      const t = this.viewTime;
+      const index = this.stepAt(t);
+      const hand = this.hand || [];
+      const shape = (this.shapes || [])[index] || [[], [], []];
+      const stepStart = index >= 0 ? hand[index * 4] : Infinity;
+      if (index >= 0 && hand[index * 4 + 3]) { // the hand: from the index finger's fret to the highest it reaches
+        const a = wire(hand[index * 4 + 1] + capo - 1);
+        const b = wire(Math.min(hand[index * 4 + 2] + capo, maxFret));
+        ctx.fillStyle = "rgba(25, 118, 210, 0.10)";
+        ctx.fillRect(a, top, b - a, bottom - top);
+        ctx.strokeStyle = "rgba(25, 118, 210, 0.45)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(a + 0.5, top + 0.5, b - a - 1, bottom - top - 1);
+      }
+      if (capo) { // the capo: a bar across every string just behind its fret
+        ctx.fillStyle = "#37474f";
+        this.roundRect(ctx, wire(capo) - 6, top - 2, 5, bottom - top + 4, 2);
+      }
+
+      // the notes sounding now: just played (this step) or still ringing from before (fretted ones only while
+      // the fretting holds them down)
+      const notes = this.notes || [];
+      const held = new Set((shape[2] || []).map(([s, f]) => `${s}:${f}`));
+      const sounding = new Map(); // string -> { fret, played }
+      if (index >= 0) {
+        for (let i = 0; i < notes.length; i += 6) {
+          const start = notes[i];
+          if (start > t + 1e-6 || notes[i + 1] <= t) continue;
+          const string = notes[i + 2];
+          const fret = notes[i + 3];
+          const played = Math.abs(start - stepStart) < 1e-4;
+          if (!played && fret > 0 && !held.has(`${string}:${fret}`)) continue;
+          if (!sounding.has(string) || played) sounding.set(string, { fret, played });
+        }
+      }
+
+      // strings: idle grey; the sounding part (from the fret / the nut / the capo to the bridge) in color
+      for (let s = 1; s <= n; s++) {
+        const thick = 1 + (s - 1) / Math.max(1, n - 1);
+        ctx.fillStyle = IDLE_STRING;
+        ctx.fillRect(left, Math.round(y(s) - thick / 2), right - left, thick);
+        const sound = sounding.get(s);
+        if (!sound) continue;
+        const from = sound.fret > 0 ? wire(sound.fret + capo) : wire(capo);
+        ctx.save();
+        ctx.fillStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
+        ctx.globalAlpha = sound.played ? 1 : 0.7;
+        if (sound.played) { ctx.shadowColor = PLAYED_COLOR; ctx.shadowBlur = 6; }
+        ctx.fillRect(from, y(s) - (thick + 1.5) / 2, right - from, thick + 1.5);
+        ctx.restore();
+      }
+
+      // barres (the index finger) and partial barres (another finger across adjacent strings)
+      const bar = (fret, from, to, w, color) => {
+        ctx.fillStyle = color;
+        this.roundRect(ctx, middle(fret + capo) - w / 2, y(from) - w / 2 - 1, w, y(to) - y(from) + w + 2, w / 2);
+      };
+      const barre = shape[0] || [];
+      if (barre.length === 3) bar(barre[0], barre[1], barre[2], 12, "rgba(55, 71, 79, 0.55)");
+      for (const p of shape[1] || []) bar(p[0], p[1], p[2], 9, "rgba(55, 71, 79, 0.4)");
+
+      // pressed frets: dots (just played solid, ringing from before fainter); open strings: a ring at the nut
+      for (const [string, sound] of sounding) {
+        ctx.beginPath();
+        ctx.globalAlpha = sound.played ? 1 : 0.75;
+        if (sound.fret > 0) {
+          ctx.arc(middle(sound.fret + capo), y(string), 4.5, 0, 2 * Math.PI);
+          ctx.fillStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
+          ctx.fill();
+        } else {
+          ctx.arc(capo ? wire(capo) - 12 : left - 9, y(string), 3.5, 0, 2 * Math.PI);
+          ctx.strokeStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+      // held down but no longer sounding: faint dots
+      for (const [string, fret] of shape[2] || []) {
+        if (sounding.has(string)) continue;
+        ctx.beginPath();
+        ctx.arc(middle(fret + capo), y(string), 4, 0, 2 * Math.PI);
+        ctx.fillStyle = "rgba(30, 136, 229, 0.35)";
+        ctx.fill();
+      }
+    },
+    roundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+      ctx.fill();
     },
 
     // ---------- hover ----------

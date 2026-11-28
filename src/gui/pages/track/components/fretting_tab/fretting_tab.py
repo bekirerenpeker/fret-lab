@@ -79,7 +79,7 @@ class FrettingTab(ui.column):
         version = file.stat().st_mtime_ns
         if version != self._shown_version:
             view = fretting_view(fretting, rhythm)
-            self._roll.set_fretting(fretting.setup.tuning, fretting.setup.capo, view)
+            self._roll.set_fretting(fretting.setup.tuning, fretting.setup.capo, fretting.setup.max_fret, view)
             self._view.set_synth_notes(view["synth"])
             self._lines.set_problems(view["problems"])
             self._shown_version = version

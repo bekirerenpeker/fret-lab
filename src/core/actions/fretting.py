@@ -138,7 +138,11 @@ def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup)
     hand: list[HandPosition] = []
     for step in result.steps:
         bar, beat = bar_beat(notes[step.first_note].start)
-        hand.append(HandPosition(bar, beat, step.position, step.reach, step.fretted))
+        hand.append(
+            HandPosition(
+                bar, beat, step.position, step.reach, step.fretted, step.barre, step.partials, step.held
+            )
+        )
         bars[bar].stretches += step.big_stretch
         bars[bar].jumps += step.hard_jump
     fretted.sort(key=lambda f: (f.bar, f.beat, f.string))
@@ -161,7 +165,7 @@ def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup)
     return fretting
 
 
-def fretting_view(fretting: Fretting, rhythm: Rhythm) -> dict[str, list[float]]:
+def fretting_view(fretting: Fretting, rhythm: Rhythm) -> dict[str, list]:
     """The fretting laid out on the rhythm's beats, flat for the tab roll, the synth and the problem tint.
 
     A note sounds until its string is played again or its real end (whichever is first), like on a guitar:
@@ -169,6 +173,7 @@ def fretting_view(fretting: Fretting, rhythm: Rhythm) -> dict[str, list[float]]:
     - synth: [start_sec, end_sec, pitch, velocity, ...]
     - left_out: [start_sec, end_sec, pitch, out of range (0/1), ...]
     - hand: [start_sec, position, reach, fretted (0/1), ...] per step
+    - shapes: [[barre, partials, held], ...] per step (as in HandPosition), for the fretboard
     - problems: [start_sec, end_sec, left_out, stretches, jumps, ...] for the bars that have any
     """
     grid = BeatGrid(rhythm)
@@ -197,8 +202,10 @@ def fretting_view(fretting: Fretting, rhythm: Rhythm) -> dict[str, list[float]]:
             int(note.reason == LEFT_OUT_RANGE),
         ]
     hand: list[float] = []
+    shapes: list[list] = []
     for h in fretting.hand:
         hand += [round(grid.to_sec(grid.position(h.bar, h.beat)), 4), h.position, h.reach, int(h.fretted)]
+        shapes.append([h.barre, h.partials, h.held])
     problems: list[float] = []
     for bar in fretting.bars:
         if bar.left_out or bar.stretches or bar.jumps:
@@ -210,4 +217,11 @@ def fretting_view(fretting: Fretting, rhythm: Rhythm) -> dict[str, list[float]]:
                 bar.stretches,
                 bar.jumps,
             ]
-    return {"notes": notes, "synth": synth, "left_out": left_out, "hand": hand, "problems": problems}
+    return {
+        "notes": notes,
+        "synth": synth,
+        "left_out": left_out,
+        "hand": hand,
+        "shapes": shapes,
+        "problems": problems,
+    }

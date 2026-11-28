@@ -78,6 +78,11 @@ class StepOut:
     fretted: bool
     big_stretch: bool
     hard_jump: bool  # the move here from the step before
+    # the shape the hand holds (the notes played + held; strings 1 = highest, frets from the capo), for the
+    # fretboard:
+    barre: list[int]  # [fret, from string, to string]: the index finger across them; [] = none
+    partials: list[list[int]]  # [[fret, from string, to string], ...]: another finger across adjacent strings
+    held: list[list[int]]  # [[string, fret], ...]: fretted notes from before still held down (still ringing)
 
 
 @dataclass
@@ -295,6 +300,40 @@ def _fingers(strings: list[int], frets: list[int], index_on_lowest: bool) -> tup
     return fingers, partial
 
 
+def _shape(
+    strings: list[int], frets: list[int], position: int, n: int, capo: int
+) -> tuple[list[int], list[list[int]]]:
+    """The barre and partial barres of a chosen option, as _fingers counts them (strings 1 = highest, frets
+    from the capo): the hand at the lowest fret with 2+ notes there = the index finger across them (adjacent
+    or not); runs of adjacent strings on one of the other frets (all frets with the hand lower) = one finger
+    across them."""
+    by_fret: dict[int, list[int]] = {}
+    for s, f in zip(strings, frets):
+        if s >= 0 and f > 0:
+            by_fret.setdefault(f, []).append(s)
+    if not by_fret:
+        return [], []
+    lo = min(by_fret)
+    barre: list[int] = []
+    partials: list[list[int]] = []
+    for f, on in sorted(by_fret.items()):
+        on.sort()
+        if position == lo and f == lo:
+            if len(on) >= 2:
+                barre = [f - capo, n - on[-1], n - on[0]]
+            continue
+        run = [on[0]]
+        for s in [*on[1:], None]:
+            if s is not None and s == run[-1] + 1:
+                run.append(s)
+                continue
+            if len(run) >= 2:
+                partials.append([f - capo, n - run[-1], n - run[0]])
+            if s is not None:
+                run = [s]
+    return barre, partials
+
+
 def _fits(strings: list[int], frets: list[int], tops: np.ndarray, neck: _Neck) -> bool:
     """Some hand position reaches all fretted notes with the fingers there are."""
     fretted = [f for f in frets if f > 0]
@@ -413,8 +452,34 @@ def fret_notes(
     out_steps: list[StepOut] = []
     last_position = None
     last_time = 0.0
+    path_end = np.zeros(n)  # per string: when its note stops ringing (along the chosen path)
+    path_fret = np.full(n, -1)  # per string: the fret of that note (on the neck)
     for index, members in enumerate(steps):
         opts, o = options[index], chosen[index]
+        time = notes[members[0]].start_sec
+        # what is still held down from before (as the search counts it): ringing, fretted, string not played
+        # again and inside the hand; a fretted note the hand moved away from is cut
+        held: list[list[int]] = []
+        held_strings: list[int] = []
+        for s_ in range(n):
+            if opts.used[o, s_] or path_fret[s_] <= 0 or path_end[s_] <= time + RING_EPS:
+                continue
+            if opts.position[o] <= path_fret[s_] <= opts.top[o]:
+                held.append([n - s_, int(path_fret[s_]) - capo])
+                held_strings.append(s_)
+            else:
+                path_end[s_] = time
+        # the shape: the notes played here + the ones still held down
+        barre, partials = _shape(
+            [int(x) for x in opts.strings[o]] + held_strings,
+            [int(x) for x in opts.frets[o]] + [int(path_fret[s_]) for s_ in held_strings],
+            int(opts.position[o]),
+            n,
+            capo,
+        )
+        used_now = opts.used[o]
+        path_end = np.where(used_now, opts.end_on[o], path_end)
+        path_fret = np.where(used_now, opts.fret_on[o], path_fret)
         for j, i in enumerate(members):
             s, f = int(opts.strings[o, j]), int(opts.frets[o, j])
             if s < 0:
@@ -423,7 +488,6 @@ def fret_notes(
             else:
                 out_notes[i] = NoteOut(n - s, 0 if f == 0 else f - capo)
         position = int(opts.position[o])
-        time = notes[members[0]].start_sec
         hard = False
         if last_position is not None:
             d = abs(position - last_position)
@@ -436,6 +500,9 @@ def fret_notes(
                 fretted=bool(opts.fretted[o]),
                 big_stretch=bool(opts.stretch[o] > BIG_STRETCH),
                 hard_jump=hard,
+                barre=barre,
+                partials=partials,
+                held=held,
             )
         )
         last_position, last_time = position, time

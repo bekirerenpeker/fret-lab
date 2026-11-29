@@ -55,8 +55,10 @@ tracks/<id>/
 
 - **Finest grid**: Whole beat / Half beat / Quarter beat (default Quarter beat = 16ths when the beat is a quarter);
 - **Triplets** (off): also allow thirds (and sixths, with Quarter beat) of a beat;
-- **Snap tolerance** (10 % of a beat): how close all notes of a beat must be to a coarser grid for that
-  coarser grid to be used (see 4.3);
+- **Smart snapping** (on): each attack snapped on its own by a search over the piece (see 4.3); off: one
+  grid per beat;
+- **Snap tolerance** (10 % of a beat): smart: how strongly coarser points are preferred; off: how close all
+  notes of a beat must be to a coarser grid for that coarser grid to be used (see 4.3);
 - **Free time** (off): don't snap in this region; positions are kept on a very fine grid (1/48 beat).
 
 ## 4. The quantizing
@@ -70,8 +72,18 @@ tracks/<id>/
    the coarsest allowed one (1, 1/2, 1/4, + 1/3, 1/6 with triplets; limited by Finest grid) that has all
    of them within the tolerance; if none does, the finest allowed one. (Snapping notes one by one would
    mix e.g. triplets and sixteenths inside a beat.) A start can round up onto the next beat.
+   **Smart snapping** (`smart.py`, the default) instead: starts closer than ~half a finest-grid step are one
+   attack (a chord, a strum, a bass played a bit early), and every attack gets its own point by one search
+   over the piece (cheapest path). Costs: the distance moved, measured against the track's own looseness
+   (the spread of the attacks played near a beat); how fine the point is (beat < half < third < quarter <
+   sixth, scaled by the snap tolerance); the time to the attack before compared with how it was played;
+   two attacks on one point; triplet and quarter points mixed in one beat. Bars that repeat (most attacks
+   matched by timing and a shared pitch) are snapped from the average of all their plays. So a beat can
+   hold plain half-beat notes and two sixteenths at once.
 4. **Lengths**: the note end is turned into a beat position the same way and snapped to the finest allowed
    grid; length = snapped end - snapped start, at least one grid step; cut where the same pitch starts again.
+   Smart: an end played next to a later attack stops there, else on the cheapest point (looser, and finer
+   points cost more than for starts).
 5. **Same pitch on the same spot**: merged into one note (the longer length, the stronger velocity).
 6. **Free-time regions**: positions and lengths rounded to 1/48 beat instead (effectively unsnapped).
 7. **Bars**: each note gets its bar + beat in the bar; each bar its beats per bar, error and free flag.

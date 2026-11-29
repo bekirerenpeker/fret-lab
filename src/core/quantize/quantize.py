@@ -8,6 +8,7 @@ from core.models.quantized import Quantized, QuantizedBar, QuantizedNote
 from core.models.rhythm import Rhythm
 from core.quantize.grid import BeatGrid
 from core.quantize.settings import QuantizeSettings
+from core.quantize.smart import SmartNote, snap_smart
 
 
 @dataclass
@@ -58,16 +59,26 @@ def quantize(
     grid = BeatGrid(rhythm)
     default = QuantizeSettings()
 
-    # 1. note starts, grouped per beat (and per region, as each region may snap differently). A start
-    # slightly before a beat (within the tolerance) belongs to that beat.
-    groups: dict[tuple[int, str | None], list[tuple[Note, float]]] = defaultdict(list)
+    # 1. smart snapping (regions with it on, not in free time): each attack on its own, see smart.py
+    smart: list[tuple[Note, SmartNote]] = []
+    rest: list[Note] = []
     for note in notes:
+        s = settings.get(note.region or "", default)
+        if s.smart and not s.free_time:
+            smart.append((note, SmartNote(grid.to_beats(note.start_sec), grid.to_beats(note.end_sec), note.pitch, s)))
+        else:
+            rest.append(note)
+    placed: list[_Placed] = []
+    for (note, item), (start, end) in zip(smart, snap_smart([item for _, item in smart], grid)):
+        placed.append(_Placed(note, item.start, start, end, False))
+
+    # 2. the others: note starts grouped per beat (and per region, as each region may snap differently),
+    # one subdivision per beat. A start slightly before a beat (within the tolerance) belongs to that beat.
+    groups: dict[tuple[int, str | None], list[tuple[Note, float]]] = defaultdict(list)
+    for note in rest:
         played = grid.to_beats(note.start_sec)
         s = settings.get(note.region or "", default)
         groups[(floor(played + s.tolerance()), note.region)].append((note, played))
-
-    # 2. snap: one subdivision per beat
-    placed: list[_Placed] = []
     for (_, region), members in groups.items():
         s = settings.get(region or "", default)
         steps = _snap_beat([played for _, played in members], s)

@@ -34,6 +34,18 @@ class QuantizeSettings:
             ),
         ),
     )
+    smart: bool = field(
+        default=True,
+        metadata=ui(
+            "Smart snapping",
+            help=(
+                "Snaps each attack (notes struck together) on its own, looking at the notes around it, how "
+                "loose the playing is overall and bars that repeat: a beat can hold plain half-beat notes and "
+                "two sixteenths at once, and a chord with its bass played a bit early stays one chord. Turn "
+                "it off to use one grid per beat (the coarsest that fits all its notes within the tolerance)."
+            ),
+        ),
+    )
     snap_tolerance: float = field(
         default=10.0,
         metadata=ui(
@@ -42,9 +54,10 @@ class QuantizeSettings:
             max=25,
             step=1,
             help=(
-                "How close all notes of a beat must be to a coarser grid (whole, half beat, ...) for that "
-                "grid to be used. Higher: simpler rhythms, but notes may be moved further. Lower: follows "
-                "the timing more closely, but may pick finer grids than the music has."
+                "How strongly coarser points (whole, half beat, ...) are preferred. Higher: simpler rhythms, "
+                "but notes may be moved further. Lower: follows the timing more closely, but may pick finer "
+                "points than the music has. Without smart snapping: how close all notes of a beat must be to "
+                "a coarser grid for that grid to be used."
             ),
         ),
     )

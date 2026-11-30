@@ -2,6 +2,7 @@ from nicegui import run, ui
 
 from core.actions.notes import (
     has_raw,
+    load_generation,
     load_cleanup,
     notes_model,
     save_cleanup_filter,
@@ -9,6 +10,7 @@ from core.actions.notes import (
     update_notes,
 )
 from core.actions.region import get_regions
+from core.notes.instruments import set_instruments_on
 from core.models.track import Track
 from gui import state
 from gui.pages.track.components.audio_tab.audio_view import AudioView
@@ -57,7 +59,8 @@ class NotesTab(ui.column):
         self._view.set_regions(regions)
         model = notes_model(project_folder, self.track.guid)
         assert model is not None
-        self._sidebar.show(regions, load_cleanup(project_folder, self.track.guid), model)
+        generation = load_generation(project_folder, self.track.guid).get(model.id, {})
+        self._sidebar.show(regions, load_cleanup(project_folder, self.track.guid), model, generation)
         await self._recalculate()
 
     async def _settings_changed(self, region_guid: str, settings: dict) -> None:
@@ -69,6 +72,11 @@ class NotesTab(ui.column):
         except ValueError as e:
             ui.notify(str(e), type="warning")
             return
+        await self._recalculate()
+
+    async def _instruments_changed(self, names: list[str], on: bool) -> None:
+        assert state.project_folder is not None
+        set_instruments_on(state.project_folder, self.track.guid, names, on)
         await self._recalculate()
 
     async def _cleanup_changed(self, filter_id: str, settings: dict) -> None:
@@ -97,10 +105,12 @@ class NotesTab(ui.column):
             return
         finally:
             self._busy = False
-        if self._roll is not None and self._view is not None:
-            flat = flat_notes(notes or [])
+        if self._roll is not None and self._view is not None and self._sidebar is not None and notes is not None:
+            flat = flat_notes(notes.notes)
             self._roll.set_notes(flat)
+            self._roll.set_instruments(notes.notes, notes.instruments)
             self._view.set_synth_notes(flat)
+            self._sidebar.set_instruments(notes.instruments)
 
     def _show_message(self) -> None:
         self.clear()
@@ -120,7 +130,9 @@ class NotesTab(ui.column):
                 for channel in range(track.audio.channels):
                     ChannelLane(track, channel, height=LANE_HEIGHT, on_mute_change=view.set_muted)
             self._sidebar = NotesSidebar(
-                on_region_change=self._settings_changed, on_cleanup_change=self._cleanup_changed
+                on_region_change=self._settings_changed,
+                on_cleanup_change=self._cleanup_changed,
+                on_instruments_change=self._instruments_changed,
             )
         self._view = view
         self._has_view = True

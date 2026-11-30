@@ -68,6 +68,7 @@ class StepDef:
     run: StepFn
     outputs: list[str] = field(default_factory=list)  # labels of a splitting step / stems of a separator; empty = 1→1
     description: str = ""  # shown on the card when this option is picked
+    model: str = ""  # its model in the Models manager (core/model_store/catalog.py); "" = needs none
 
 
 @dataclass

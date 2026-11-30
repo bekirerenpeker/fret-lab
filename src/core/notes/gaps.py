@@ -1,5 +1,9 @@
 """GAPS guitar model: audio -> raw grids (onset, offset, frame, velocity per pitch, 100 frames / s) -> notes.
 
+The note picking also serves hFT-Transformer (hft.py: its own network, the same four grids at 62.5 frames / s).
+The Kong piano model (kong.py) is the same network with its original piano weights, so it uses all of this
+too (compute_gaps_raw with its own weights file, the same raw format and note picking).
+
 Running the model follows piano_transcription_inference (10 s segments, half overlapping, the middle half
 of each kept). Turning the grids into notes is a vectorized port of its RegressionPostProcessor +
 note_detection_with_onset_offset_regress: same rules, also with the sub-frame onset / offset timing.
@@ -17,7 +21,7 @@ from core.constants import MODELS_FOLDER
 from core.models.note import Note
 from core.notes.gaps_model import FRAMES_PER_SEC, LOWEST_PITCH, N_PITCHES, SAMPLE_RATE, GapsModel
 from core.notes.raw import CancelFn, ProgressFn, RawCancelled
-from core.notes.settings import GapsNoteSettings
+from core.notes.settings import GapsNoteSettings, KongNoteSettings
 
 MODEL_FILE = MODELS_FOLDER / "guitar-gaps.pth"
 DOWNLOAD_URL = "https://huggingface.co/xavriley/midi-transcription-models/resolve/main/guitar-gaps.pth"
@@ -26,7 +30,7 @@ SEGMENT_SAMPLES = 10 * SAMPLE_RATE  # what the model was trained on
 BATCH_SIZE = 8
 ONSET_NEIGHBOURS = 2  # a start / end peak must rise / fall for this many frames on each side
 OFFSET_NEIGHBOURS = 4
-MAX_NOTE_FRAMES = 600  # a note with no end found is ended after 6 s
+MAX_NOTE_SEC = 6  # a note with no end found is ended after this
 
 _PITCH_HZ = 440.0 * 2 ** ((np.arange(N_PITCHES) + LOWEST_PITCH - 69) / 12)
 
@@ -42,7 +46,7 @@ class GapsRaw:
     velocity: np.ndarray  # (frames, 88) how loud a note starting here is (0..1)
 
 
-_model: tuple[GapsModel, torch.device] | None = None
+_models: dict[Path, tuple[GapsModel, torch.device]] = {}  # weights file -> loaded model (one at a time)
 
 
 def _load_checkpoint(file: Path) -> dict:
@@ -54,19 +58,20 @@ def _load_checkpoint(file: Path) -> dict:
     safe += [type(np.dtype(t)) for t in ("float32", "float64", "int64", "int32", "bool")]
     with torch.serialization.safe_globals(safe):
         checkpoint = torch.load(file, map_location="cpu", weights_only=True)
-    return checkpoint["model"]
+    model = checkpoint["model"]
+    return model.get("note_model", model)  # Kong's piano checkpoint: the note part of its note + pedal model
 
 
-def _get_model() -> tuple[GapsModel, torch.device]:
-    global _model
-    if _model is None:
-        if not MODEL_FILE.is_file():
-            raise FileNotFoundError(f"GAPS guitar model missing: {MODEL_FILE} (download it from {DOWNLOAD_URL})")
+def _get_model(file: Path) -> tuple[GapsModel, torch.device]:
+    if file not in _models:
+        _models.clear()  # free the other one's memory first
+        if not file.is_file():
+            raise FileNotFoundError(f"Note model missing: {file} (install it from Models…)")
         model = GapsModel()
-        model.load_state_dict(_load_checkpoint(MODEL_FILE), strict=True)
+        model.load_state_dict(_load_checkpoint(file), strict=True)
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        _model = (model.to(device).eval(), device)
-    return _model
+        _models[file] = (model.to(device).eval(), device)
+    return _models[file]
 
 
 def compute_gaps_raw(
@@ -75,6 +80,7 @@ def compute_gaps_raw(
     *,
     on_progress: ProgressFn | None = None,
     should_cancel: CancelFn | None = None,
+    model_file: Path = MODEL_FILE,
 ) -> GapsRaw:
     """(frames, channels) audio -> GapsRaw. Raises RawCancelled if should_cancel() turns true."""
     audio = resample(samples, sample_rate, SAMPLE_RATE).mean(axis=1).astype(np.float32)
@@ -84,7 +90,7 @@ def compute_gaps_raw(
     hop = SEGMENT_SAMPLES // 2
     segments = np.stack([padded[s : s + SEGMENT_SAMPLES] for s in range(0, len(padded) - SEGMENT_SAMPLES + 1, hop)])
 
-    model, device = _get_model()
+    model, device = _get_model(model_file)
     outputs: dict[str, list[np.ndarray]] = {"onset": [], "offset": [], "frame": [], "velocity": []}
     with torch.no_grad():
         for b in range(0, len(segments), BATCH_SIZE):
@@ -112,13 +118,13 @@ def _deframe(x: np.ndarray) -> np.ndarray:
     return np.concatenate(parts)
 
 
-def save_gaps_raw(raw: GapsRaw, file: Path) -> None:
+def save_gaps_raw(raw: GapsRaw, file: Path, model_id: str = "gaps") -> None:
     """Write to file (.npz) via a temp file; grids as float16."""
     tmp = file.with_name(file.name + ".tmp")
     with open(tmp, "wb") as f:
         np.savez_compressed(
             f,
-            model=np.array("gaps"),
+            model=np.array(model_id),
             times=raw.times,
             onset=raw.onset.astype(np.float16),
             offset=raw.offset.astype(np.float16),
@@ -172,7 +178,9 @@ def _first_after(candidates: np.ndarray, starts: np.ndarray, never: int) -> np.n
     return np.where(idx < len(candidates), candidates[np.minimum(idx, len(candidates) - 1)], never)
 
 
-def create_gaps_notes(raw: GapsRaw, settings: GapsNoteSettings, start_sec: float, end_sec: float) -> list[Note]:
+def create_gaps_notes(
+    raw: GapsRaw, settings: GapsNoteSettings, start_sec: float, end_sec: float
+) -> list[Note]:
     """Notes found in start_sec..end_sec of the raw output, in time order.
 
     A note starts at an onset peak. It ends at the first of: the next onset of the same pitch (just
@@ -193,7 +201,9 @@ def create_gaps_notes(raw: GapsRaw, settings: GapsNoteSettings, start_sec: float
     t0 = times[0]
 
     notes: list[Note] = []
-    never = n + MAX_NOTE_FRAMES + 1
+    fps = 1 / float(times[1] - times[0])  # 100 for GAPS / Kong, 62.5 for hFT
+    max_frames = int(round(MAX_NOTE_SEC * fps))
+    never = n + max_frames + 1
     for col in np.flatnonzero(in_range):
         onsets = np.flatnonzero(onset_peak[:, col])
         if len(onsets) == 0:
@@ -201,7 +211,7 @@ def create_gaps_notes(raw: GapsRaw, settings: GapsNoteSettings, start_sec: float
         next_onset = np.append(onsets[1:], never)
         drop = _first_after(np.flatnonzero(frame[:, col] <= settings.frame_threshold), onsets, never)
         off = _first_after(np.flatnonzero(offset_peak[:, col]), onsets, never)
-        cap = np.minimum(onsets + MAX_NOTE_FRAMES, n - 1)
+        cap = np.minimum(onsets + max_frames, n - 1)
         for bgn, nxt, fd, oo, cp in zip(onsets, next_onset, drop, off, cap):
             if nxt <= min(fd, cp):  # the same pitch starts again first
                 fin, fin_shift = nxt - 1, 0.0
@@ -210,9 +220,9 @@ def create_gaps_notes(raw: GapsRaw, settings: GapsNoteSettings, start_sec: float
                 fin_shift = float(offset_shift[fin, col])
             else:  # no end found
                 fin, fin_shift = cp, float(offset_shift[cp, col])
-            start = t0 + (bgn + float(onset_shift[bgn, col])) / FRAMES_PER_SEC
-            end = t0 + (fin + fin_shift) / FRAMES_PER_SEC
-            if end - start < max(min_len, 1 / FRAMES_PER_SEC):
+            start = t0 + (bgn + float(onset_shift[bgn, col])) / fps
+            end = t0 + (fin + fin_shift) / fps
+            if end - start < max(min_len, 1 / fps):
                 continue
             notes.append(Note(float(start), float(end), int(col) + LOWEST_PITCH, round(float(velocity[bgn, col]), 3)))
     notes.sort(key=lambda note: (note.start_sec, note.pitch))

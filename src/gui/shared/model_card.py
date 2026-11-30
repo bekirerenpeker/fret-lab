@@ -1,0 +1,105 @@
+from collections.abc import Callable
+from pathlib import Path
+
+from nicegui import ui
+
+from core.model_store import store
+from core.model_store.catalog import GOOD_FOR, GUITAR_MUSIC, MIX_MUSIC, PIANO_MUSIC, VOICE_MUSIC, CatalogModel
+from gui import jobs
+from gui.shared.confirm_dialog import confirm_delete
+
+
+GUITAR_SVG = (Path(__file__).resolve().parents[1] / "static" / "guitar.svg").read_text(encoding="utf-8")
+_ICONS = {PIANO_MUSIC: "piano", VOICE_MUSIC: "mic", MIX_MUSIC: "library_music"}  # guitar: GUITAR_SVG
+
+
+def good_for_row(model: CatalogModel) -> None:
+    """Note models: an icon per kind of music with 0-3 dots (how well it does there), then its speed."""
+    with ui.row().classes("items-center no-wrap gap-3"):
+        for kind, label in GOOD_FOR.items():
+            dots = model.good_for.get(kind, 0)
+            with ui.row().classes("items-center no-wrap gap-1" + ("" if dots else " opacity-40")):
+                if kind == GUITAR_MUSIC:
+                    ui.html(GUITAR_SVG).classes("text-grey-8").style("width: 18px; height: 18px")
+                else:
+                    ui.icon(_ICONS[kind], size="18px").classes("text-grey-8")
+                ui.label("●" * dots + "○" * (3 - dots)).classes("text-xs text-primary").style("letter-spacing: 1px")
+                ui.tooltip(f"{label}: {['not for this', 'usable', 'good', 'very good'][dots]}")
+        if model.speed:
+            ui.label(model.speed).classes("text-xs text-grey-8").tooltip(
+                f"About {model.speed_sec:.0f} s for a 3-minute song on this computer"
+            )
+
+
+def format_size(mb: float) -> str:
+    if mb < 1:
+        return "< 1 MB"
+    if mb < 1000:
+        return f"{mb:.0f} MB"
+    return f"{mb / 1000:.1f} GB"
+
+
+def model_card(model: CatalogModel, on_change: Callable[[], None]) -> None:
+    """One model in the Models manager: what it is, licence, size, and install / downloading / delete."""
+    installed = store.is_installed(model.id)
+    download = jobs.downloads.get(model.id)
+    with ui.card().props("flat bordered").classes("w-full p-3 gap-1"):
+        with ui.row().classes("w-full items-center no-wrap gap-2"):
+            ui.label(model.name).classes("font-medium flex-1")
+            if model.built_in:
+                ui.badge("Built in").props("outline color=grey-7")
+            elif installed:
+                ui.badge("Installed").props("color=positive")
+        ui.label(model.description).classes("text-sm text-grey-8")
+        if model.good_for:
+            good_for_row(model)
+        with ui.row().classes("w-full items-center no-wrap gap-3 text-xs text-grey-7"):
+            ui.label(f"Licence: {model.licence}")
+            size = store.size_on_disk_mb(model) if installed else model.size_mb
+            ui.label(f"Size: {format_size(size)}" if installed else f"Size: about {format_size(size)}")
+            ui.space()
+            if model.built_in:
+                return
+            if download and download.state == jobs.RUNNING:
+                ui.button("Cancel", on_click=lambda: setattr(download, "cancel_requested", True)).props(
+                    "flat dense size=sm"
+                )
+            elif installed:
+                ui.button("Delete", icon="delete", on_click=lambda: _delete(model, on_change)).props(
+                    "flat dense size=sm color=negative"
+                )
+            else:
+                if model.gated:
+                    ui.link("Request access", model.gated, new_tab=True).classes("text-xs")
+                ui.button("Install", icon="download", on_click=lambda: _install(model, on_change)).props(
+                    "dense size=sm"
+                )
+        if download and download.state == jobs.RUNNING:
+            fraction = download.done / download.total if download.total else 0.0
+            ui.linear_progress(value=fraction, show_value=False).props("rounded")
+            ui.label(
+                f"{format_size(download.done / 1e6)} of {format_size(download.total / 1e6)}"
+                if download.total
+                else "Starting…"
+            ).classes("text-xs text-grey-7")
+        elif download and download.state == jobs.FAILED:
+            ui.label(f"Download failed: {download.error}").classes("text-xs text-negative")
+
+
+def _install(model: CatalogModel, on_change: Callable[[], None]) -> None:
+    jobs.start_download(model.id)
+    on_change()
+
+
+async def _delete(model: CatalogModel, on_change: Callable[[], None]) -> None:
+    busy = jobs.model_in_use()
+    if busy:
+        ui.notify(busy, type="warning")
+        return
+    if not await confirm_delete(model.name):
+        return
+    try:
+        store.delete(model)
+    except OSError as e:
+        ui.notify(f"Could not delete: {e}", type="negative")
+    on_change()

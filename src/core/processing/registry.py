@@ -3,6 +3,7 @@
 Adding a step = its function + settings dataclass (in steps/) + one StepDef here.
 """
 
+from core.model_store import catalog
 from core.processing.models import BEFORE, PER_STEM, SEPARATION, SlotDef, StepDef
 from core.processing.steps.channel import (
     LRSplitSettings,
@@ -119,6 +120,7 @@ SLOTS: list[SlotDef] = [
                 "Crowd Mel-Roformer",
                 CrowdRoformerSettings,
                 crowd_roformer,
+                model=catalog.CROWD_ROFORMER,
                 description=(
                     "Model by aufr33 & viperx that separates crowd sounds from the music and keeps "
                     "the music. Best on live recordings; on studio recordings it changes almost nothing. "
@@ -148,6 +150,7 @@ SLOTS: list[SlotDef] = [
                 "BS-Roformer SW (6 stems)",
                 BSRoformerSWSettings,
                 bs_roformer_sw,
+                model=catalog.BS_ROFORMER_SW,
                 outputs=BS_ROFORMER_SW_STEMS,
                 description=(
                     "6-stem model by jarredou, with the best guitar stem currently available: "
@@ -161,6 +164,7 @@ SLOTS: list[SlotDef] = [
                 "Mel-Roformer Kim (vocals / instrumental)",
                 MelRoformerKimSettings,
                 mel_roformer_kim,
+                model=catalog.MEL_ROFORMER_KIM,
                 outputs=MEL_ROFORMER_KIM_STEMS,
                 description=(
                     "Vocal model by Kimberley Jensen, one of the cleanest vocal / instrumental splits. "
@@ -173,6 +177,7 @@ SLOTS: list[SlotDef] = [
                 "Lead / rhythm guitar (listra92, experimental)",
                 LeadRhythmSettings,
                 lead_rhythm_split,
+                model=catalog.LEAD_RHYTHM_LISTRA92,
                 outputs=LEAD_RHYTHM_OUTPUTS,
                 description=(
                     "Experimental: often doesn't split well, so don't expect good results. "
@@ -207,6 +212,7 @@ SLOTS: list[SlotDef] = [
                 "Dereverb Roformer (anvuew)",
                 DereverbRoformerSettings,
                 dereverb_roformer,
+                model=catalog.DEREVERB_ROFORMER,
                 description=(
                     "Mel-Roformer model by anvuew, the strongest and cleanest dereverb. Trained mostly "
                     "on vocals: on guitar it removes a lot, which can make notes sound thin. "
@@ -218,6 +224,7 @@ SLOTS: list[SlotDef] = [
                 "UVR DeEcho-DeReverb",
                 UVRDeEchoDeReverbSettings,
                 uvr_deecho_dereverb,
+                model=catalog.UVR_DEECHO_DEREVERB,
                 description=(
                     "Older, lighter model by FoxJoy that removes echo and reverb more gently, so more "
                     "of the instrument's own sound is kept. Raise Aggression to remove more. "
@@ -245,6 +252,7 @@ SLOTS: list[SlotDef] = [
                 "Denoise Roformer",
                 DenoiseRoformerSettings,
                 denoise_roformer,
+                model=catalog.DENOISE_ROFORMER,
                 description=(
                     "Mel-Roformer model by aufr33 that removes hiss, hum and background noise. Best "
                     "for old or noisy recordings. About 5 s per 30 s of audio."
@@ -255,6 +263,7 @@ SLOTS: list[SlotDef] = [
                 "Denoise / Debleed (Gabox)",
                 DenoiseDebleedGaboxSettings,
                 denoise_debleed_gabox,
+                model=catalog.DENOISE_DEBLEED_GABOX,
                 description=(
                     "Mel-Roformer model by Gabox that removes noise and leftover bleed from other "
                     "instruments. Best right after separation, to clean what the separator left "

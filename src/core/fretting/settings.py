@@ -22,6 +22,17 @@ class FrettingSetup:
     tuning: list[str] = field(default_factory=lambda: list(PRESETS[6]["Standard"]))  # open strings, low -> high
     capo: int = 0  # fret
     max_fret: int = MAX_FRET_GUITAR  # the highest fret on the neck (not counted from the capo)
+    transpose: int = 0  # semitones every note is moved first (+ up, - down)
+    fit_range: bool = False  # then move notes outside the playable range by octaves into it
+    fit_fret: int = 12  # the highest fret (on the neck) notes are fitted below
+
+    def fit_pitches(self) -> tuple[int, int]:
+        """(lowest, highest) pitch notes are fitted into: the lowest open string .. the highest string at
+        fit_fret (at least an octave apart). Raises ValueError on a bad tuning."""
+        pitches = self.open_pitches()
+        low = min(pitches)
+        high = max(pitches) + max(0, min(self.fit_fret, self.max_fret) - self.capo)
+        return low, max(high, low + 11)
 
     def open_pitches(self) -> list[int]:
         """MIDI pitch of each open string with the capo, low -> high. Raises ValueError on a bad tuning."""

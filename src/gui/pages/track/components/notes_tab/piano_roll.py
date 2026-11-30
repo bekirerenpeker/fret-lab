@@ -1,6 +1,6 @@
 from nicegui import ui
 
-from core.models.note import Note
+from core.models.note import Instrument, Note
 
 
 def flat_notes(notes: list[Note]) -> list[float]:
@@ -19,7 +19,16 @@ class PianoRoll(ui.element, component="piano_roll.js"):
         self._props["duration"] = duration_sec
         self._props["height"] = height
         self._props["notes"] = []
+        self._props["instruments"] = []
+        self._props["noteInstruments"] = []
 
     def set_notes(self, flat: list[float]) -> None:
         """flat: flat_notes(notes), shared with the synth."""
         self._props["notes"] = flat
+
+    def set_instruments(self, notes: list[Note], instruments: list[Instrument]) -> None:
+        """Colour each note by its instrument (when there are several) and show it on hover.
+        notes: the same notes (same order) as given to set_notes."""
+        index = {i.name: k for k, i in enumerate(instruments)}
+        self._props["instruments"] = [{"name": i.name, "color": i.color} for i in instruments]
+        self._props["noteInstruments"] = [index.get(n.instrument, 0) for n in notes]

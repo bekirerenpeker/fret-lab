@@ -1,4 +1,5 @@
-"""Background jobs (processing a track, calculating its notes or rhythm). They don't belong to a page: pages only watch them.
+"""Background jobs (processing a track, calculating its notes or rhythm) and model downloads. They don't belong
+to a page: pages only watch them.
 
 One job at a time, of any kind. A finished job stays in `jobs` (so pages can show its result)
 until it's cleared or a new job starts on that track.
@@ -12,6 +13,8 @@ from nicegui import app, background_tasks, run
 from core.actions.notes import calculate_raw, update_notes
 from core.actions.processing import process_track
 from core.actions.rhythm import calculate_rhythm, copy_rhythm
+from core.model_store import store
+from core.model_store.catalog import CATALOG
 from core.notes.note_models import NOTE_MODELS
 from core.notes.raw import RawCancelled
 from core.processing.models import ChainConfig
@@ -116,12 +119,15 @@ def start_processing(project_folder: str, track_id: str, track_name: str, config
     return job
 
 
-def start_notes(project_folder: str, track_id: str, track_name: str, model_id: str) -> Job:
-    """Run a note model (NOTE_MODELS) on the track (notes/raw.npz), then update its notes."""
+def start_notes(
+    project_folder: str, track_id: str, track_name: str, model_id: str, generation: dict | None = None
+) -> Job:
+    """Run a note model (NOTE_MODELS) on the track (notes/raw.npz) with these generation settings, then
+    update its notes."""
     job = _new_job(track_id, track_name, NOTES)
     job.step_name, job.step_index, job.step_count = "Calculating notes", 1, 1
     job.model_name = NOTE_MODELS[model_id].name
-    background_tasks.create(_run_notes(job, project_folder, model_id))
+    background_tasks.create(_run_notes(job, project_folder, model_id, copy.deepcopy(generation or {})))
     return job
 
 
@@ -175,7 +181,7 @@ async def _run_processing(job: Job, project_folder: str, config: ChainConfig) ->
     _bump()
 
 
-async def _run_notes(job: Job, project_folder: str, model_id: str) -> None:
+async def _run_notes(job: Job, project_folder: str, model_id: str, generation: dict) -> None:
     def on_progress(fraction: float) -> None:
         job.step_fraction = fraction
 
@@ -184,6 +190,7 @@ async def _run_notes(job: Job, project_folder: str, model_id: str) -> None:
             project_folder,
             job.track_id,
             model_id,
+            generation,
             on_progress=on_progress,
             should_cancel=lambda: job.cancel_requested,
         )
@@ -228,8 +235,59 @@ async def _run_rhythm(job: Job, project_folder: str, settings: dict, copy_from_i
     _bump()
 
 
+# ----- model downloads (Models manager): next to the jobs, any number at once -----
+
+
+@dataclass
+class Download:
+    model_id: str
+    state: str = RUNNING  # RUNNING | FAILED (done / cancelled ones are removed)
+    done: int = 0  # bytes
+    total: int = 0  # bytes, 0 = not known yet
+    error: str | None = None
+    cancel_requested: bool = False
+
+
+downloads: dict[str, Download] = {}  # model id -> its download
+
+
+def start_download(model_id: str) -> Download:
+    download = Download(model_id)
+    downloads[model_id] = download
+    _bump()
+    background_tasks.create(_run_download(download))
+    return download
+
+
+def model_in_use() -> str | None:
+    """Why models can't be deleted right now (a job might be using one), else None."""
+    job = running_job()
+    return f'Wait: "{job.track_name}" is {job.doing_text}' if job else None
+
+
+async def _run_download(download: Download) -> None:
+    def on_progress(done: int, total: int) -> None:
+        download.done, download.total = done, total
+
+    try:
+        await run.io_bound(
+            store.download, CATALOG[download.model_id], on_progress, lambda: download.cancel_requested
+        )
+    except store.DownloadCancelled:
+        del downloads[download.model_id]
+    except Exception as e:
+        download.state = FAILED
+        download.error = str(e) or type(e).__name__
+    else:
+        del downloads[download.model_id]
+    _bump()
+
+
 @app.on_shutdown
 def _cancel_all() -> None:
-    """Closing the app stops the running job soon after (processing: after its current step); nothing is written."""
+    """Closing the app stops the running job soon after (processing: after its current step); nothing is written.
+    Downloads stop too (their half files are removed)."""
     for job in jobs.values():
         job.cancel_requested = True
+    for download in downloads.values():
+        download.cancel_requested = True

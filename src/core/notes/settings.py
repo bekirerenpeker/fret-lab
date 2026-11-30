@@ -234,3 +234,248 @@ class GapsNoteSettings:
             ),
         ),
     )
+
+
+KONG_SETTINGS_KEY = "notes_kong"  # Region.settings["notes_kong"]
+
+
+@dataclass
+class KongNoteSettings(GapsNoteSettings):
+    """How a region turns the Kong piano model's output into notes: the same picking as GAPS (same network),
+    with the piano's whole range. The thresholds are the model authors' own."""
+
+    min_freq_hz: int = field(
+        default=25,
+        metadata=ui(
+            "Lowest frequency (Hz)",
+            min=25,
+            max=1000,
+            step=5,
+            help="Pitches below this are ignored. 25 Hz keeps the whole piano (lowest key A0 = 27.5 Hz).",
+        ),
+    )
+    max_freq_hz: int = field(
+        default=4200,
+        metadata=ui(
+            "Highest frequency (Hz)",
+            min=200,
+            max=4200,
+            step=10,
+            help="Pitches above this are ignored. 4200 Hz keeps the whole piano (highest key C8 = 4186 Hz).",
+        ),
+    )
+
+
+CREPE_SETTINGS_KEY = "notes_crepe"  # Region.settings["notes_crepe"]
+
+
+@dataclass
+class CrepeGenerationSettings:
+    """How the CREPE melody model runs (the "Calculate notes" dialog)."""
+
+    model: str = field(
+        default="full",
+        metadata=ui(
+            "Model size",
+            choices=["full", "tiny"],
+            help="full: the most accurate. tiny: much smaller and faster, a bit less exact on hard passages.",
+        ),
+    )
+    smooth_pitch: bool = field(
+        default=True,
+        metadata=ui(
+            "Smooth pitch (Viterbi)",
+            help=(
+                "Follows the pitch as one connected line, so it doesn't jump an octave for a frame or two. "
+                "Turn off only for very jumpy melodies where it lags behind quick leaps."
+            ),
+        ),
+    )
+
+
+@dataclass
+class CrepeNoteSettings:
+    """How a region turns the CREPE melody model's output (pitch + confidence + loudness) into notes."""
+
+    confidence_threshold: float = field(
+        default=0.3,
+        metadata=ui(
+            "Confidence threshold",
+            min=0.05,
+            max=0.95,
+            step=0.05,
+            help=(
+                "How sure the model must be that there is a clear pitch. Lower: also soft or breathy "
+                "notes and note tails, but noise can become notes. Higher: only clear notes."
+            ),
+        ),
+    )
+    split_cents: int = field(
+        default=60,
+        metadata=ui(
+            "New note after (cents)",
+            min=30,
+            max=150,
+            step=5,
+            help=(
+                "How far the pitch must move from a note (100 cents = one semitone) to start a new note. "
+                "Lower: catches small steps and slides note by note. Higher: vibrato and bends stay one note."
+            ),
+        ),
+    )
+    attack_db: float = field(
+        default=6.0,
+        metadata=ui(
+            "Split on attacks (dB, 0 = off)",
+            min=0.0,
+            max=24.0,
+            step=1.0,
+            help=(
+                "Starts a new note where the sound gets this much louder suddenly, so the same note played "
+                "twice doesn't become one long note. Lower splits more (also on swells); 0 never splits."
+            ),
+        ),
+    )
+    smoothing_ms: int = field(
+        default=50,
+        metadata=ui(
+            "Pitch smoothing (ms)",
+            min=0,
+            max=200,
+            step=10,
+            help=(
+                "Evens out the pitch over this time before cutting notes. Higher: fewer short wobble notes, "
+                "but fast runs can blur. 0 = off."
+            ),
+        ),
+    )
+    min_note_ms: int = field(
+        default=60,
+        metadata=ui(
+            "Min note length (ms)",
+            min=0,
+            max=500,
+            step=10,
+            help="Notes shorter than this are thrown away (slides, blips between notes).",
+        ),
+    )
+    min_freq_hz: int = field(
+        default=40,
+        metadata=ui("Lowest frequency (Hz)", min=32, max=1000, step=5, help="Pitches below this are ignored."),
+    )
+    max_freq_hz: int = field(
+        default=2000,
+        metadata=ui("Highest frequency (Hz)", min=200, max=2000, step=10, help="Pitches above this are ignored."),
+    )
+
+
+@dataclass
+class NoteListSettings:
+    """How a region filters the notes of a model that writes notes itself (MT3 family). Each model keeps
+    its own (Region.settings["notes_<model id>"])."""
+
+    min_note_ms: int = field(
+        default=0,
+        metadata=ui(
+            "Min note length (ms)",
+            min=0,
+            max=500,
+            step=10,
+            help="Notes shorter than this are thrown away (0 = keep all). Raise it to remove short blips.",
+        ),
+    )
+    min_freq_hz: int = field(
+        default=25,
+        metadata=ui(
+            "Lowest frequency (Hz)",
+            min=25,
+            max=1000,
+            step=5,
+            help="Pitches below this are ignored (drums are never filtered by pitch).",
+        ),
+    )
+    max_freq_hz: int = field(
+        default=4200,
+        metadata=ui(
+            "Highest frequency (Hz)",
+            min=200,
+            max=4200,
+            step=10,
+            help="Pitches above this are ignored (drums are never filtered by pitch).",
+        ),
+    )
+
+
+# "Instruments to expect" choices -> MuScriptor's instrument groups (None = any)
+MUSCRIPTOR_EXPECT: dict[str, list[str] | None] = {
+    "Any": None,
+    "Guitars": ["acoustic_guitar", "clean_electric_guitar", "distorted_electric_guitar"],
+    "Guitars + bass": [
+        "acoustic_guitar", "clean_electric_guitar", "distorted_electric_guitar", "acoustic_bass", "electric_bass",
+    ],
+    "Guitars + voice": ["acoustic_guitar", "clean_electric_guitar", "distorted_electric_guitar", "voice"],
+    "Guitars + bass + drums": [
+        "acoustic_guitar", "clean_electric_guitar", "distorted_electric_guitar", "acoustic_bass", "electric_bass",
+        "drums",
+    ],
+    "Piano": ["acoustic_piano", "electric_piano"],
+    "Piano + voice": ["acoustic_piano", "electric_piano", "voice"],
+}  # fmt: skip
+
+
+@dataclass
+class MuscriptorGenerationSettings:
+    """How MuScriptor runs (the "Calculate notes" dialog)."""
+
+    size: str = field(
+        default="medium",
+        metadata=ui(
+            "Model size",
+            choices=["small", "medium", "large"],
+            help=(
+                "Which installed size to use (Models…). small: fastest. medium: what its authors recommend. "
+                "large: the most accurate, much slower and needs a lot of GPU memory."
+            ),
+        ),
+    )
+    instruments: str = field(
+        default="Any",
+        metadata=ui(
+            "Instruments to expect",
+            choices=list(MUSCRIPTOR_EXPECT),
+            help=(
+                "Any: it writes whatever instruments it hears. A choice here is a hard limit: it can only "
+                "write notes for those instruments, so nothing gets mislabelled as something that isn't "
+                "playing (e.g. guitar heard as piano)."
+            ),
+        ),
+    )
+
+
+HFT_SETTINGS_KEY = "notes_hft"  # Region.settings["notes_hft"]
+
+
+def _threshold(label: str, help: str):
+    return field(default=0.5, metadata=ui(label, min=0.05, max=0.95, step=0.05, help=help))
+
+
+@dataclass
+class HftNoteSettings(KongNoteSettings):
+    """How a region turns hFT-Transformer's output into notes: the same picking as GAPS / Kong, with its
+    authors' thresholds (0.5) and the piano's whole range."""
+
+    onset_threshold: float = _threshold(
+        "Onset threshold",
+        "How sure the model must be that a note STARTS here. Lower: catches soft notes, but adds false "
+        "starts. Higher: only clear attacks.",
+    )
+    offset_threshold: float = _threshold(
+        "Offset threshold",
+        "How sure the model must be that a note ENDS here (key released / damped). Lower: notes end at "
+        "weaker signs, so they come out shorter.",
+    )
+    frame_threshold: float = _threshold(
+        "Frame threshold",
+        "How sure the model must be that a note is STILL SOUNDING: a note ends when it drops below this. "
+        "Lower: longer notes. Higher: shorter notes.",
+    )

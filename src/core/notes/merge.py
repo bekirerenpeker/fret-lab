@@ -11,7 +11,7 @@ def merge_notes(region_notes: dict[str, list[Note]], regions: list[Region]) -> l
     """One list of notes from every region's own notes (region guid -> notes).
 
     regions: topmost first. A note is kept if its region is the one that wins at the note's start
-    (it keeps its full length, even past the region's end). Then, per pitch: near-duplicates at
+    (it keeps its full length, even past the region's end). Then, per instrument and pitch: near-duplicates at
     region borders become one note, and a note that runs into the next one is cut where it starts.
     """
     kept: list[Note] = []
@@ -20,10 +20,11 @@ def merge_notes(region_notes: dict[str, list[Note]], regions: list[Region]) -> l
             if start <= note.start_sec < end:
                 kept.append(dataclasses.replace(note, region=region.guid))
 
-    kept.sort(key=lambda n: (n.pitch, n.start_sec))
+    kept.sort(key=lambda n: (n.instrument, n.pitch, n.start_sec))
     merged: list[Note] = []
     for note in kept:
-        prev = merged[-1] if merged and merged[-1].pitch == note.pitch else None
+        same = merged and merged[-1].pitch == note.pitch and merged[-1].instrument == note.instrument
+        prev = merged[-1] if same else None
         if prev and note.start_sec - prev.start_sec < DUPLICATE_SEC:
             prev.end_sec = max(prev.end_sec, note.end_sec)  # same note twice: keep the first, longest end
             continue

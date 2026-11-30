@@ -8,13 +8,16 @@ from core.actions.track import get_track_audio_file, get_track_folder, load_trac
 from core.constants import (
     NOTES_MERGED_FILENAME,
     TRACK_NOTES_CLEANUP_FILENAME,
+    TRACK_NOTES_GENERATION_FILENAME,
     NOTES_RAW_FILENAME,
     NOTES_REGIONS_FOLDER_NAME,
     TRACK_NOTES_FOLDER_NAME,
 )
-from core.models.note import Note
+from core.models.note import Instrument, Note, TrackNotes
 from core.models.region import Region
+from core.model_store.store import missing_message
 from core.notes.cleanup import CleanupConfig, apply_cleanup
+from core.notes.instruments import color_of, family_of, is_on, load_switches
 from core.notes.merge import merge_notes
 from core.notes.note_models import NOTE_MODELS, NoteModel, raw_model_id
 from core.notes.raw import CancelFn, ProgressFn
@@ -30,24 +33,43 @@ def calculate_raw(
     project_folder: str,
     track_id: str,
     model_id: str,
+    generation: dict | None = None,
     *,
     on_progress: ProgressFn | None = None,
     should_cancel: CancelFn | None = None,
 ) -> Path:
     """Run a note model (NOTE_MODELS) on the track and save notes/raw.npz (replacing an old one, also one
-    of the other model). Returns its path.
+    of the other model). Returns its path. generation: the model's generation settings (missing = defaults),
+    saved as its last used ones once it worked.
 
     The old file stays as it was if this fails or is cancelled (raises RawCancelled).
     """
     model = NOTE_MODELS[model_id]
+    if not model.is_installed():
+        raise RuntimeError(missing_message(model.catalog_id))
     track = load_track_metadata(project_folder, track_id)
     samples, sample_rate = sf.read(get_track_audio_file(project_folder, track), dtype="float32", always_2d=True)
-    raw = model.compute(samples, sample_rate, on_progress=on_progress, should_cancel=should_cancel)
+    extra = {}
+    if model.generation is not None:
+        extra["settings"] = class_from_dict(model.generation, generation or {})
+    raw = model.compute(samples, sample_rate, on_progress=on_progress, should_cancel=should_cancel, **extra)
     folder = get_notes_folder(project_folder, track_id)
     folder.mkdir(exist_ok=True)
     raw_file = folder / NOTES_RAW_FILENAME
     model.save(raw, raw_file)
+    if model.generation is not None:
+        saved = load_generation(project_folder, track_id)
+        saved[model_id] = dict_from_class(extra["settings"])
+        file = get_track_folder(project_folder, track_id) / TRACK_NOTES_GENERATION_FILENAME
+        file.write_bytes(orjson.dumps(saved, option=orjson.OPT_INDENT_2))
     return raw_file
+
+
+def load_generation(project_folder: str, track_id: str) -> dict[str, dict]:
+    """Per note model id: the generation settings it last ran with on this track (= the notes' ones for the
+    model that made the current notes)."""
+    file = get_track_folder(project_folder, track_id) / TRACK_NOTES_GENERATION_FILENAME
+    return orjson.loads(file.read_bytes()) if file.is_file() else {}
 
 
 # the last loaded raw file, so changing one region's settings doesn't read the whole file again
@@ -105,12 +127,13 @@ def save_cleanup_filter(project_folder: str, track_id: str, filter_id: str, sett
     file.write_bytes(orjson.dumps(config, option=orjson.OPT_INDENT_2))
 
 
-def update_notes(project_folder: str, track_id: str) -> list[Note] | None:
-    """Bring the track's notes up to date and return the final notes (None if there's no raw output yet).
+def update_notes(project_folder: str, track_id: str) -> TrackNotes | None:
+    """Bring the track's notes up to date and return them (None if there's no raw output yet).
 
     Regions whose settings, start / end or raw output changed are calculated again (notes/regions/<guid>.json);
     the others are read from their file. Files of deleted regions are removed. Then the regions are merged,
-    the cleanup filters run, and the result is saved to notes.json.
+    the switched-off instruments are left out, the cleanup filters run, and the result is saved to notes.json
+    (with the list of every instrument found).
     """
     folder = get_notes_folder(project_folder, track_id)
     raw_file = folder / NOTES_RAW_FILENAME
@@ -141,17 +164,36 @@ def update_notes(project_folder: str, track_id: str) -> list[Note] | None:
         if file.stem not in guids:
             file.unlink()
 
-    notes = apply_cleanup(merge_notes(region_notes, regions), load_cleanup(project_folder, track_id))
-    (folder / NOTES_MERGED_FILENAME).write_bytes(orjson.dumps(notes))
-    return notes
+    for notes in region_notes.values():
+        for note in notes:
+            note.instrument = note.instrument or model.instrument  # old files: the model's fixed name
+
+    merged = merge_notes(region_notes, regions)
+    counts: dict[str, int] = {}
+    for note in merged:
+        counts[note.instrument] = counts.get(note.instrument, 0) + 1
+    switches = load_switches(project_folder, track_id)
+    instruments = [
+        Instrument(name, family_of(name), count, color_of(name), is_on(name, switches))
+        for name, count in sorted(counts.items())
+    ]
+    on = {i.name for i in instruments if i.on}
+    notes = apply_cleanup([n for n in merged if n.instrument in on], load_cleanup(project_folder, track_id))
+    result = TrackNotes(instruments, notes)
+    (folder / NOTES_MERGED_FILENAME).write_bytes(orjson.dumps(result))
+    return result
 
 
 def load_notes(project_folder: str, track_id: str) -> list[Note] | None:
-    """The final notes as last saved (notes.json), or None if there are none yet."""
+    """The final notes as last saved (notes.json: only the switched-on instruments), or None if there are
+    none yet."""
     file = get_notes_folder(project_folder, track_id) / NOTES_MERGED_FILENAME
     if not file.is_file():
         return None
-    return [class_from_dict(Note, n) for n in orjson.loads(file.read_bytes())]
+    data = orjson.loads(file.read_bytes())
+    if isinstance(data, list):  # old file: just the notes
+        data = {"notes": data}
+    return class_from_dict(TrackNotes, data).notes
 
 
 def set_region_note_settings(

@@ -10,6 +10,8 @@ TRACK_AUDIO_FILENAME: str = "audio.wav"
 TRACK_REGIONS_FILENAME: str = "regions.json"
 TRACK_PROCESSING_FILENAME: str = "processing.json"  # the saved processing chain of a track
 TRACK_NOTES_CLEANUP_FILENAME: str = "notes_cleanup.json"  # the track's note cleanup settings
+TRACK_NOTES_INSTRUMENTS_FILENAME: str = "notes_instruments.json"  # instruments switched on / off in the notes
+TRACK_NOTES_GENERATION_FILENAME: str = "notes_generation.json"  # per note model: its last used generation settings
 
 PROCESSING_SAMPLE_RATE: int = 44100  # everything in the processing chain runs at this rate
 

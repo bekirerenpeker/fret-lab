@@ -20,14 +20,16 @@ class FrettingSidebar:
         self.on_region_change = on_region_change
         self.regions: list[Region] = []
         self.setup: FrettingSetup | None = None
+        self.fit_counts: tuple[int, int] | None = None  # (moved, octave doubles dropped) when fitting the range
         self.is_open = True
         self.expanded: set[str] = set()  # open items (kept when the list is rebuilt)
         self._render()
 
-    def show(self, regions: list[Region], setup: FrettingSetup) -> None:
+    def show(self, regions: list[Region], setup: FrettingSetup, fit_counts: tuple[int, int] | None = None) -> None:
         """Rebuild with these regions and setup (every time the tab is opened: they may have changed)."""
         self.regions = regions
         self.setup = setup
+        self.fit_counts = fit_counts
         self._render.refresh()
 
     def _toggle(self) -> None:
@@ -78,6 +80,14 @@ class FrettingSidebar:
             ui.label(f"{setup.strings}-string {kind}, {setup.preset}: {' '.join(setup.tuning)}").classes("text-sm")
             capo = f"capo at fret {setup.capo}" if setup.capo else "no capo"
             ui.label(f"{capo}, frets up to {setup.max_fret}").classes("text-sm")
+            if setup.transpose:
+                ui.label(f"transposed {setup.transpose:+d} semitones").classes("text-sm")
+            if setup.fit_range:
+                text = f"fitted into the range up to fret {setup.fit_fret}"
+                if self.fit_counts is not None:
+                    moved, merged = self.fit_counts
+                    text += f": {moved} notes moved by octaves" + (f", {merged} octave doubles dropped" if merged else "")
+                ui.label(text).classes("text-sm")
             ui.label('Change it with "Calculate fretting…" in the track menu.').classes("text-xs text-grey-7")
 
     def _region_item(self, region: Region) -> None:

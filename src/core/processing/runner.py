@@ -13,6 +13,7 @@ import numpy as np
 
 from core.audio import resample
 from core.constants import PROCESSING_SAMPLE_RATE
+from core.model_store.store import is_installed, missing_message
 from core.processing.models import (
     BEFORE,
     MIX_STEM,
@@ -108,6 +109,12 @@ def run_chain(
     if target and target.stem and per_stem_slots:
         stems = [s for s in stems if s == target.stem]
     stem_stages = {stem: _stem_stages(per_stem_slots, config, stem) for stem in stems}
+
+    # every model the chain needs must be installed (else audio-separator would download it on its own)
+    stages = [*before, *([separation] if separation else []), *(s for ss in stem_stages.values() for s in ss)]
+    for step, _ in stages:
+        if step.model and not is_installed(step.model):
+            raise RuntimeError(missing_message(step.model))
 
     # ----- step count, from the declared outputs (nothing has run yet) -----
     count = 0

@@ -3,9 +3,11 @@ from collections.abc import Callable
 
 from nicegui import ui
 
+from core.model_store.store import is_installed
 from core.processing.models import SlotConfig, SlotDef, StepDef
 from gui.pages.process.components.preview_row import PreviewContext, PreviewRow
 from gui.pages.process.components.settings_form import help_icon, settings_form
+from gui.shared.models_dialog import models_dialog
 
 
 class StepCard(ui.card):
@@ -93,12 +95,16 @@ class StepCard(ui.card):
                 # the open list shows each option's description under its name, to compare them
                 # keyed by name: in the browser NiceGUI's options carry an index as value, not our id
                 descriptions = json.dumps({option.name: option.description for option in slot.options})
+                missing = json.dumps([o.name for o in slot.options if o.model and not is_installed(o.model)])
                 select.add_slot(
                     "option",
                     f"""
-                    <q-item v-bind="props.itemProps" style="max-width: 384px">
+                    <q-item v-bind="props.itemProps" style="max-width: 384px"
+                        :class="{{ 'text-grey-6': ({missing}).includes(props.opt.label) }}">
                       <q-item-section>
                         <q-item-label>{{{{ props.opt.label }}}}</q-item-label>
+                        <q-item-label caption v-if="({missing}).includes(props.opt.label)"
+                            class="text-negative">Not installed - Models…</q-item-label>
                         <q-item-label caption>{{{{ ({descriptions})[props.opt.label] }}}}</q-item-label>
                       </q-item-section>
                     </q-item>
@@ -106,6 +112,13 @@ class StepCard(ui.card):
                 )
                 if step.description:
                     ui.label(step.description).classes("text-sm")
+            if step.model and not is_installed(step.model):
+                with ui.row().classes("items-center gap-2 text-negative text-sm"):
+                    ui.icon("download", size="18px")
+                    ui.label("This model is not installed, so this step can't run.")
+                    ui.button("Models…", on_click=lambda: models_dialog(on_close=self._render.refresh)).props(
+                        "flat dense size=sm"
+                    )
 
             settings_form(
                 step.settings,

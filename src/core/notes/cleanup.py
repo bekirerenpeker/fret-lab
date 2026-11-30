@@ -50,12 +50,12 @@ class MergeFragmentsSettings:
 
 
 def merge_fragments(notes: list[Note], settings: MergeFragmentsSettings) -> list[Note]:
-    """Same pitch, gap below max_gap_ms: one note (its strength = length-weighted average)."""
+    """Same pitch and instrument, gap below max_gap_ms: one note (its strength = length-weighted average)."""
     gap = settings.max_gap_ms / 1000
     result: list[Note] = []
-    by_pitch: dict[int, list[Note]] = defaultdict(list)
+    by_pitch: dict[tuple[str, int], list[Note]] = defaultdict(list)
     for note in notes:
-        by_pitch[note.pitch].append(note)
+        by_pitch[(note.instrument, note.pitch)].append(note)
     for same_pitch in by_pitch.values():
         same_pitch.sort(key=lambda n: n.start_sec)
         current = dataclasses.replace(same_pitch[0])

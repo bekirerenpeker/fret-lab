@@ -1,45 +1,63 @@
+import dataclasses
 from collections.abc import Callable
 
 from nicegui import ui
 
+from core.models.note import Instrument
 from core.models.region import Region
 from core.notes.cleanup import FILTERS, CleanupConfig
+from core.notes.instruments import FAMILIES
 from core.notes.note_models import NOTE_MODELS, NoteModel
+from core.serialize import class_from_dict
 from gui.pages.process.components.settings_form import settings_form
 
 CLEANUP_ITEM = "cleanup"  # key of the cleanup item in `expanded`
+FAMILY_ITEM = "family"  # keys of the open instrument families in `expanded`: family/<name>
 
 
 class NotesSidebar:
     """Collapsible panel on the right of the notes tab:
-    - which note model made the notes;
+    - which note model made the notes (and its generation settings, read only);
+    - the instruments found, by family, each switchable on / off (a family switches all of its own);
     - "Cleanup (whole track)": the cleanup filters, each with its settings;
     - one item per region (priority order, topmost first) with that region's settings for that model.
 
     on_region_change(region_guid, settings) / on_cleanup_change(filter_id, settings) are called with the
     full settings whenever one changes, and with {} when they are reset to the defaults.
+    on_instruments_change(names, on) when instruments (one, or a whole family) are switched.
     """
 
     def __init__(
         self,
         on_region_change: Callable[[str, dict], object],
         on_cleanup_change: Callable[[str, dict], object],
+        on_instruments_change: Callable[[list[str], bool], object],
     ) -> None:
         self.on_region_change = on_region_change
         self.on_cleanup_change = on_cleanup_change
+        self.on_instruments_change = on_instruments_change
+        self.instruments: list[Instrument] = []
         self.regions: list[Region] = []
         self.cleanup: CleanupConfig = {}
         self.model: NoteModel = next(iter(NOTE_MODELS.values()))
+        self.generation: dict = {}  # the generation settings the notes were made with
         self.is_open = True
         self.expanded: set[str] = set()  # open items (kept when the list is rebuilt)
         self._render()
 
-    def show(self, regions: list[Region], cleanup: CleanupConfig, model: NoteModel) -> None:
+    def show(self, regions: list[Region], cleanup: CleanupConfig, model: NoteModel, generation: dict) -> None:
         """Rebuild with these settings (every time the tab is opened: they may have changed)."""
         self.regions = regions
         self.cleanup = cleanup
         self.model = model
+        self.generation = generation
         self._render.refresh()
+
+    def set_instruments(self, instruments: list[Instrument]) -> None:
+        """The instruments of the notes just calculated."""
+        if instruments != self.instruments:
+            self.instruments = instruments
+            self._instruments_item.refresh()
 
     def _toggle(self) -> None:
         self.is_open = not self.is_open
@@ -73,6 +91,7 @@ class NotesSidebar:
                     "Hide note settings"
                 )
             self._model_row()
+            self._instruments_item()
             self._cleanup_item()
             ui.label(
                 f"Per region, top region first ({self.model.name} settings). Regions are edited in the Audio tab."
@@ -89,6 +108,68 @@ class NotesSidebar:
                 f"{self.model.description} To use another model, run \"Calculate notes…\" from the track "
                 "menu again. Each model keeps its own region settings."
             ).props("max-width=320px")
+        if self.model.generation is not None:
+            values = class_from_dict(self.model.generation, self.generation)
+            with ui.column().classes("w-full gap-0 pl-7 text-xs text-grey-7"):
+                for f in dataclasses.fields(self.model.generation):
+                    label = f.metadata.get("ui", {}).get("label", f.name)
+                    value = getattr(values, f.name)
+                    if isinstance(value, bool):
+                        value = "on" if value else "off"
+                    ui.label(f"{label}: {value}")
+
+    @ui.refreshable_method
+    def _instruments_item(self) -> None:
+        if not self.instruments:
+            return
+        single = len(self.instruments) == 1  # drawn in the usual note colour
+        with ui.card().props("flat bordered").classes("w-full px-2 py-1 gap-0"):
+            with ui.row().classes("w-full items-center no-wrap gap-2 py-1"):
+                ui.icon("queue_music", size="20px").classes("text-grey-7")
+                ui.label("Instruments").classes("flex-1")
+                ui.icon("info_outline", size="18px").classes("text-grey-6 cursor-help").tooltip(
+                    "The instruments the model found. Switched-off ones are left out of the notes, so the "
+                    "next steps (Quantized, Sheet Music, Fretting, Tab) work as if they weren't there."
+                ).props("max-width=320px")
+            for family in FAMILIES:
+                members = [i for i in self.instruments if i.family == family]
+                if members:
+                    self._family_rows(family, members, single)
+
+    def _family_rows(self, family: str, members: list[Instrument], single: bool) -> None:
+        key = f"{FAMILY_ITEM}/{family}"
+        is_open = key in self.expanded
+        names = [i.name for i in members]
+        on = [i.on for i in members]
+        state = True if all(on) else False if not any(on) else None  # None: half checked
+
+        def fold() -> None:
+            self.expanded.symmetric_difference_update({key})
+            self._instruments_item.refresh()
+
+        with ui.row().classes("w-full items-center no-wrap gap-0"):
+            ui.button(icon="expand_more" if is_open else "chevron_right", on_click=fold).props(
+                "flat round dense size=sm"
+            )
+            ui.checkbox(value=state, on_change=lambda e: self.on_instruments_change(names, bool(e.value))).props(
+                "dense"
+            )
+            ui.label(family).classes("flex-1 ellipsis ml-2" + ("" if any(on) else " text-grey-6"))
+            ui.label(str(sum(i.count for i in members))).classes("text-xs text-grey-7")
+        if not is_open:
+            return
+        for instrument in members:
+            with ui.row().classes("w-full items-center no-wrap gap-2 pl-8"):
+                ui.checkbox(
+                    value=instrument.on,
+                    on_change=lambda e, name=instrument.name: self.on_instruments_change([name], bool(e.value)),
+                ).props("dense")
+                color = "var(--q-primary)" if single else instrument.color
+                ui.element("div").classes("rounded-sm shrink-0").style(
+                    f"width: 12px; height: 12px; background: {color}"
+                )
+                ui.label(instrument.name).classes("flex-1 ellipsis" + ("" if instrument.on else " text-grey-6"))
+                ui.label(str(instrument.count)).classes("text-xs text-grey-7")
 
     def _cleanup_item(self) -> None:
         with ui.card().props("flat bordered").classes("w-full p-0"), self._expansion(CLEANUP_ITEM) as item:

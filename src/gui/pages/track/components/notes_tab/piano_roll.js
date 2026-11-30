@@ -7,23 +7,28 @@ const BLACK_KEYS = new Set([1, 3, 6, 8, 10]); // pitch classes of the black keys
 const MIN_SPAN = 12; // show at least an octave
 const MARGIN = 2; // extra semitones above / below the notes found
 const NOTE_EDGE = "#ffffff"; // white line at each note start: the strongest contrast against the blue fill
+const PITCH_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 export default {
   template: `
     <div ref="box" :style="{ position: 'relative', width: '100%', minWidth: 0, height: height + 'px' }">
-      <canvas ref="canvas" style="position: absolute; inset: 0; width: 100%; height: 100%"></canvas>
+      <canvas ref="canvas" style="position: absolute; inset: 0; width: 100%; height: 100%"
+        @mousemove="hover" @mouseleave="$refs.canvas.title = ''"></canvas>
     </div>
   `,
   props: {
     notes: Array, // flat: [start_sec, end_sec, pitch, velocity, start_sec, ...]
     duration: Number, // seconds
     height: Number, // pixels
+    instruments: Array, // optional: [{name, color}], with noteInstruments: notes drawn in their instrument's
+    noteInstruments: Array, // colour (only when there are several), hover shows the instrument
   },
   data() {
     return { viewTime: 0, viewZoom: 1, viewSegments: [] };
   },
   watch: {
     notes() { this.fitPitchRange(); this.draw(); },
+    noteInstruments() { this.draw(); },
     height() { this.$nextTick(this.draw); },
   },
   mounted() {
@@ -56,6 +61,30 @@ export default {
     if (this.host) this.host.removeEventListener("viewchange", this.onView);
   },
   methods: {
+    // tooltip: the note under the mouse, with its instrument (only when instruments are given)
+    hover(event) {
+      const canvas = this.$refs.canvas;
+      const l = this.layout;
+      if (!l || !this.instruments || !this.instruments.length) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      let text = "";
+      if (x >= l.x0 && x <= l.x0 + l.areaWidth) {
+        const pitch = l.hi - Math.floor(y / l.rowHeight);
+        const t = l.start + (x - l.x0) * l.secPerPx;
+        const notes = this.notes || [];
+        const own = this.noteInstruments || [];
+        for (let i = 0; i < notes.length; i += 4) {
+          if (notes[i + 2] !== pitch || t < notes[i] || t > notes[i + 1]) continue;
+          const name = PITCH_NAMES[((pitch % 12) + 12) % 12] + (Math.floor(pitch / 12) - 1);
+          const instrument = this.instruments[own[i / 4]];
+          text = instrument ? `${name} · ${instrument.name}` : name;
+          break;
+        }
+      }
+      if (canvas.title !== text) canvas.title = text;
+    },
     // lowest / highest pitch shown: the notes found + a margin
     fitPitchRange() {
       const notes = this.notes || [];
@@ -104,6 +133,8 @@ export default {
       const rowHeight = height / (hi - lo + 1);
       const rowY = (pitch) => (hi - pitch) * rowHeight;
       const color = getComputedStyle(document.body).getPropertyValue("--q-primary").trim() || "#1976d2";
+      const instruments = this.instruments || [];
+      const noteInstruments = instruments.length > 1 ? this.noteInstruments || [] : [];
 
       // ----- keys (left strip) -----
       const keysWidth = Math.max(0, x0 - 4);
@@ -142,6 +173,7 @@ export default {
       const start = this.viewTime - visible / 2; // seconds at the left edge (can be < 0)
       const secPerPx = visible / areaWidth;
       const toX = (t) => x0 + (t - start) / secPerPx;
+      this.layout = { x0, areaWidth, start, secPerPx, rowHeight, hi }; // for hover
 
       // rows: black-key rows a bit darker, a line under every B (octave border)
       for (let p = lo; p <= hi; p++) {
@@ -186,7 +218,8 @@ export default {
         const x = toX(s);
         const w = Math.max(2, (e - s) / secPerPx - 1);
         const y = rowY(notes[i + 2]) + (rowHeight - barHeight) / 2;
-        ctx.fillStyle = color;
+        const own = noteInstruments[i / 4];
+        ctx.fillStyle = own === undefined ? color : instruments[own].color;
         ctx.fillRect(x, y, w, barHeight);
         if (w > 4) {
           ctx.fillStyle = NOTE_EDGE;

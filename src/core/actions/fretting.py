@@ -1,3 +1,4 @@
+import dataclasses
 import os
 from bisect import bisect_right
 from fractions import Fraction
@@ -19,7 +20,7 @@ from core.models.region import Region
 from core.models.rhythm import Rhythm
 from core.quantize.grid import BeatGrid
 from core.serialize import class_from_dict, dict_from_class
-from core.sheet_music.notation import VOICE_BASS, bar_starts, score_notes
+from core.sheet_music.notation import VOICE_BASS, ScoreNote, bar_starts, score_notes
 
 
 def fretting_file(project_folder: str, track_id: str) -> Path:
@@ -75,6 +76,35 @@ def fretting_out_of_date(project_folder: str, track_id: str) -> bool:
     return stored != _inputs_fingerprint(project_folder, track_id, setup)
 
 
+def _fit(notes: list[ScoreNote], setup: FrettingSetup) -> tuple[list[ScoreNote], int, int]:
+    """Transpose every note, then (fit_range) move the ones outside the playable range by octaves into it.
+    Notes that land on a note of the same pitch starting at the same time (an octave double) are dropped
+    (the longer one kept). Returns (the notes, as changed copies; how many were moved; how many dropped)."""
+    low, high = setup.fit_pitches() if setup.fit_range else (0, 127)
+    moved = 0
+    result: dict[tuple[Fraction, int], ScoreNote] = {}
+    dropped = 0
+    for n in notes:
+        pitch = n.pitch + setup.transpose
+        if setup.fit_range:
+            fitted = pitch
+            while fitted < low:
+                fitted += 12
+            while fitted > high:
+                fitted -= 12
+            moved += fitted != pitch
+            pitch = fitted
+        pitch = min(max(pitch, 0), 127)
+        key = (n.start, pitch)
+        other = result.get(key)
+        if other is not None:
+            dropped += 1
+            if n.length <= other.length:
+                continue
+        result[key] = dataclasses.replace(n, pitch=pitch)
+    return sorted(result.values(), key=lambda n: (n.start, n.pitch)), moved, dropped
+
+
 def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup) -> Fretting:
     """String + fret for every note of the score (the notes the sheet music writes, with the settings it was
     last generated with), saved to fretting.json. Raises ValueError without quantized notes / on a bad setup."""
@@ -85,6 +115,8 @@ def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup)
     open_pitches = setup.open_pitches()
     if not 0 <= setup.capo < setup.max_fret:
         raise ValueError("The capo must be below the max fret")
+    if setup.fit_range and not setup.capo < setup.fit_fret <= setup.max_fret:
+        raise ValueError("The fit-to-range fret must be above the capo and at most the max fret")
     stamp = _inputs_fingerprint(project_folder, track_id, setup)  # of the inputs as read here
     track = load_track_metadata(project_folder, track_id)
     regions = get_regions(track, project_folder)
@@ -92,7 +124,7 @@ def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup)
     free_regions = {r.guid for r in regions if region_quantize_settings(r).free_time}
     preferences = {r.guid: region_fretting_preferences(r) for r in regions}
 
-    notes = score_notes(quantized, notation, free_regions)
+    notes, moved, merged = _fit(score_notes(quantized, notation, free_regions), setup)
     starts = bar_starts(quantized)
     numbers = [bar.number for bar in quantized.bars]
     offsets = [starts[number] for number in numbers]
@@ -153,6 +185,8 @@ def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup)
         notation=dict_from_class(notation),
         preferences={guid: dict_from_class(p) for guid, p in preferences.items() if guid in used_regions},
         fingerprint=stamp,
+        moved=moved,
+        merged=merged,
         notes=fretted,
         left_out=left_out,
         hand=hand,

@@ -64,6 +64,8 @@ class Fretting:
     notation: dict = field(default_factory=dict)  # the SheetMusicSettings whose notes were used
     preferences: dict[str, dict] = field(default_factory=dict)  # region guid -> FrettingPreferences used
     fingerprint: str = ""  # of the inputs, to tell when it is out of date
+    moved: int = 0  # notes moved by octaves to fit the range (setup.fit_range)
+    merged: int = 0  # notes dropped because moving them landed them on a note already there (octave doubles)
     notes: list[FrettedNote] = field(default_factory=list)  # sorted by bar, beat, string (highest first)
     left_out: list[LeftOutNote] = field(default_factory=list)
     hand: list[HandPosition] = field(default_factory=list)

@@ -20,6 +20,7 @@ class TabRoll(ui.element, component="tab_roll.js"):
         self._props["left_out"] = []
         self._props["hand"] = []
         self._props["shapes"] = []
+        self._props["strokes"] = []
         self._props["max_fret"] = 19
 
     def set_fretting(self, tuning: list[str], capo: int, max_fret: int, view: dict[str, list]) -> None:
@@ -31,3 +32,4 @@ class TabRoll(ui.element, component="tab_roll.js"):
         self._props["notes"] = view["notes"]
         self._props["left_out"] = view["left_out"]
         self._props["hand"] = view["hand"]
+        self._props["strokes"] = view["strokes"]

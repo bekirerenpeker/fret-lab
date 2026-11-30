@@ -2,31 +2,36 @@ from collections.abc import Awaitable, Callable
 
 from nicegui import run, ui
 
+from core.actions.parts import for_enabled_parts
 from core.actions.tab import generate_tab, has_tab, load_tab_settings
 from core.models.track import Track
 from core.serialize import class_from_dict, dict_from_class
 from core.tab.settings import TabSettings
 from gui import state
 from gui.pages.process.components.settings_form import settings_form
+from gui.pages.track.components.part_picker import current_part, parts_note, report
 
 
 async def tab_dialog(track: Track, on_generated: Callable[[], Awaitable[None]]) -> None:
     """ "Generate tab…": the settings (starting from the ones last used; the first time from the sheet
     music's), Generate.
 
-    Writes the tab from the fretting in the background; on_generated runs afterwards.
+    Writes the tab of every part that is on (the same settings for each) from its fretting in the background;
+    on_generated runs afterwards. Starts from the settings of the part shown in the tabs.
     """
     project_folder = state.project_folder
     if project_folder is None:
         return
-    values = dict_from_class(load_tab_settings(project_folder, track.guid))
-    replaces = has_tab(project_folder, track.guid)
+    shown, parts = current_part(project_folder, track.guid)
+    values = dict_from_class(load_tab_settings(project_folder, track.guid, shown.id if shown else "all"))
+    replaces = any(has_tab(project_folder, track.guid, p.id) for p in parts)
 
     with ui.dialog() as dialog, ui.card().classes("w-[32rem] max-w-full"):
         ui.label("Generate tab").classes("text-lg font-bold")
         ui.label(
             "Writes the fretting as a tab (with the notes on a staff above it), shown in the Tab tab. Notes the "
             "fretting left out are not in it."
+            + parts_note(parts)
             + (" Replaces the current tab." if replaces else "")
         ).classes("text-sm text-grey-8")
         with ui.column().classes("w-full") as form:
@@ -56,15 +61,16 @@ async def tab_dialog(track: Track, on_generated: Callable[[], Awaitable[None]]) 
     async def generate() -> None:
         error.set_visibility(False)
         set_running(True)
-        try:
-            settings = class_from_dict(TabSettings, values)
-            await run.io_bound(generate_tab, project_folder, track.guid, settings)
-        except Exception as e:  # no fretting / quantized notes any more, music21, ...
-            set_running(False)
-            error.set_text(f"Could not generate the tab: {e or type(e).__name__}")
-            error.set_visibility(True)
-            return
+        settings = class_from_dict(TabSettings, values)
+        done, errors = await run.io_bound(
+            for_enabled_parts,
+            project_folder,
+            track.guid,
+            lambda part_id: generate_tab(project_folder, track.guid, settings, part_id),
+        )
         set_running(False)
+        if not report(done, errors, "generate the tab", error):
+            return
         dialog.close()
         ui.notify("Tab generated", type="positive")
         await on_generated()

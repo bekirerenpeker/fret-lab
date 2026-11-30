@@ -25,11 +25,14 @@ NOTES_MERGED_FILENAME: str = "notes.json"  # notes/notes.json: the final, merged
 
 TRACK_RHYTHM_FILENAME: str = "rhythm.json"  # tracks/<id>/rhythm.json: the track's beats and bars
 TRACK_QUANTIZED_FILENAME: str = "quantized.json"  # tracks/<id>/quantized.json: the notes in bars and beats
+TRACK_QUANTIZE_PARTS_FILENAME: str = "quantize_parts.json"  # how the quantized notes are split into parts
+TRACK_QUANTIZE_STROKES_FILENAME: str = "quantize_strokes.json"  # stroke directions: each strum measured in the audio
 
-TRACK_SHEET_MUSIC_FILENAME: str = "sheet_music.musicxml"  # tracks/<id>/sheet_music.musicxml: the score
-TRACK_SHEET_MUSIC_SETTINGS_FILENAME: str = "sheet_music.json"  # tracks/<id>/sheet_music.json: what it was made with
+TRACK_SHEET_MUSIC_FILENAME: str = "sheet_music.musicxml"  # parts/<part id>/sheet_music.musicxml: the score
+TRACK_SHEET_MUSIC_SETTINGS_FILENAME: str = "sheet_music.json"  # parts/<part id>/sheet_music.json: what it was made with
 
-TRACK_FRETTING_FILENAME: str = "fretting.json"  # tracks/<id>/fretting.json: string + fret of every note
+TRACK_FRETTING_FILENAME: str = "fretting.json"  # parts/<part id>/fretting.json: string + fret of every note
 
-TRACK_TAB_FILENAME: str = "tab.musicxml"  # tracks/<id>/tab.musicxml: the tab (from the fretting)
-TRACK_TAB_SETTINGS_FILENAME: str = "tab.json"  # tracks/<id>/tab.json: what it was made with
+TRACK_TAB_FILENAME: str = "tab.musicxml"  # parts/<part id>/tab.musicxml: the tab (from the fretting)
+TRACK_TAB_SETTINGS_FILENAME: str = "tab.json"  # parts/<part id>/tab.json: what it was made with
+TRACK_PARTS_FOLDER_NAME: str = "parts"  # tracks/<id>/parts/<part id>/: that part's sheet music, fretting, tab

@@ -1,10 +1,18 @@
 from nicegui import run, ui
 
 from core.actions.notes import has_raw, update_notes
-from core.actions.quantize import bar_fit_seconds, quantized_seconds, update_quantized
+from core.actions.quantize import (
+    bar_fit_seconds,
+    load_parts_setup,
+    parts_summary,
+    quantized_seconds,
+    save_parts_setup,
+    update_quantized,
+)
 from core.actions.region import get_regions, set_region_settings
 from core.actions.rhythm import load_rhythm
 from core.models.track import Track
+from core.quantize.parts import PartsSetup
 from core.quantize.settings import QUANTIZE_SETTINGS_KEY
 from gui import state
 from gui.pages.track.components.audio_tab.audio_view import AudioView
@@ -16,19 +24,24 @@ from gui.pages.track.components.rhythm_tab.beat_lines import BeatLines
 LANE_HEIGHT = 40
 
 
-def _update(project_folder: str, track_id: str) -> tuple[list[float], list[float]] | None:
-    """Notes brought up to date, quantized and saved; returns (flat notes, flat bar fit) in seconds."""
+def _update(
+    project_folder: str, track_id: str
+) -> tuple[list[float], list[int], list[float], list[float], list[dict]] | None:
+    """Notes brought up to date, quantized, split into parts (with stroke directions) and saved; returns (flat
+    notes of the enabled parts, each note's part index, flat strokes, flat bar fit) in seconds, and the parts
+    (parts_summary)."""
     update_notes(project_folder, track_id)  # regions may have been moved / changed since the notes tab
     quantized = update_quantized(project_folder, track_id)
     rhythm = load_rhythm(project_folder, track_id)
     if quantized is None or rhythm is None:
         return None
-    return quantized_seconds(quantized, rhythm), bar_fit_seconds(quantized, rhythm)
+    notes, note_parts, strokes = quantized_seconds(quantized, rhythm)
+    return notes, note_parts, strokes, bar_fit_seconds(quantized, rhythm), parts_summary(quantized)
 
 
 class QuantizedTab(ui.column):
     """The quantized notes as a piano roll on the beat / bar grid, thin lanes below, player with synth and
-    metronome, each region's quantize settings on the right. Bars that fit the grid badly are tinted.
+    metronome, the split into parts and each region's quantize settings on the right. Bars that fit the grid badly are tinted.
 
     Built the first time the tab is opened (so its audio only loads when needed). show() runs every
     time the tab is opened or the notes / rhythm were calculated again, and quantizes again.
@@ -67,7 +80,7 @@ class QuantizedTab(ui.column):
         assert self._view is not None and self._lines is not None and self._sidebar is not None
         regions = get_regions(self.track, project_folder)
         self._view.set_regions(regions)
-        self._sidebar.show(regions)
+        self._sidebar.show(regions, load_parts_setup(project_folder, self.track.guid))
         self._lines.set_rhythm(rhythm)
         self._view.set_metronome_beats(rhythm.beats, rhythm.downbeats)
         await self._recalculate()
@@ -79,6 +92,11 @@ class QuantizedTab(ui.column):
         except ValueError as e:
             ui.notify(str(e), type="warning")
             return
+        await self._recalculate()
+
+    async def _parts_changed(self, setup: PartsSetup) -> None:
+        assert state.project_folder is not None
+        save_parts_setup(state.project_folder, self.track.guid, setup)
         await self._recalculate()
 
     async def _recalculate(self) -> None:
@@ -102,10 +120,14 @@ class QuantizedTab(ui.column):
             return
         finally:
             self._busy = False
-        if result is None or self._roll is None or self._view is None or self._lines is None:
+        if result is None or self._roll is None or self._view is None or self._lines is None or self._sidebar is None:
             return
-        notes, bar_fit = result
+        notes, note_parts, strokes, bar_fit, parts = result
         self._roll.set_notes(notes)
+        self._roll.set_strokes(strokes)
+        groups = [{"name": p["name"], "color": p["color"]} for p in parts] if len(parts) > 1 else []
+        self._roll.set_groups(groups, note_parts if groups else [])
+        self._sidebar.set_parts(parts)
         self._view.set_synth_notes(notes)
         self._lines.set_bar_fit(bar_fit)
 
@@ -135,6 +157,6 @@ class QuantizedTab(ui.column):
                 self._roll = PianoRoll(track.audio.duration_sec)
                 for channel in range(track.audio.channels):
                     ChannelLane(track, channel, height=LANE_HEIGHT, on_mute_change=view.set_muted)
-            self._sidebar = QuantizedSidebar(on_region_change=self._settings_changed)
+            self._sidebar = QuantizedSidebar(on_region_change=self._settings_changed, on_parts_change=self._parts_changed)
         self._view = view
         self._lines = lines

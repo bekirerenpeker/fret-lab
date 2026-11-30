@@ -28,7 +28,7 @@ from music21 import (
 
 from core.fretting.tunings import BASS_STRING_COUNTS
 from core.models.fretting import Fretting
-from core.models.quantized import Quantized, QuantizedNote
+from core.models.quantized import PartNotes, QuantizedNote
 from core.sheet_music.settings import AUTO, SheetMusicSettings
 
 DEFAULT_TEMPO = 120  # if the rhythm can't tell
@@ -64,10 +64,11 @@ class _Event:
     pitches: list[int]
     velocity: float
     frets: list[tuple[int, int]] | None = None  # (string, fret) per pitch, tabs only
+    stroke: str | None = None  # "down" / "up": a strum's stroke direction
 
 
 def build_score(
-    quantized: Quantized,
+    quantized: PartNotes,
     settings: SheetMusicSettings,
     *,
     bpm: float | None,
@@ -150,7 +151,7 @@ def build_score(
 # ---------- notes ----------
 
 
-def bar_starts(quantized: Quantized) -> dict[int, Fraction]:
+def bar_starts(quantized: PartNotes) -> dict[int, Fraction]:
     """Bar number -> where it starts, in beats from the first bar's start."""
     starts: dict[int, Fraction] = {}
     position = Fraction(0)
@@ -160,7 +161,7 @@ def bar_starts(quantized: Quantized) -> dict[int, Fraction]:
     return starts
 
 
-def score_notes(quantized: Quantized, settings: SheetMusicSettings, free_regions: set[str]) -> list[ScoreNote]:
+def score_notes(quantized: PartNotes, settings: SheetMusicSettings, free_regions: set[str]) -> list[ScoreNote]:
     """The notes the score writes, sorted by start and pitch, each with its voice and source note.
 
     Free-time notes (free_regions: guids of the regions in free time) are rounded to the free-time step, and
@@ -236,6 +237,7 @@ def _events(
                 pitches,
                 max(n.velocity for n in group),
                 [frets[(start, p)] for p in pitches] if frets is not None else None,
+                next((n.source.stroke for n in group if n.source.stroke), None),
             )
         )
     return events
@@ -369,6 +371,8 @@ def _fill_voice(target: stream.Stream, pieces, bar_length: Fraction, spell, stem
         element.volume.velocity = max(1, min(127, round(event.velocity * 127)))
         for string, fret in event.frets or ():  # in pitch order, as the chord's notes
             element.articulations.append(articulations.Fingering(f"{TAB_MARK}{string}:{fret}"))
+        if event.stroke and len(event.pitches) > 1 and kind in (None, "start"):  # alphaTab: a pick stroke mark
+            element.articulations.append(articulations.DownBow() if event.stroke == "down" else articulations.UpBow())
         if kind:
             element.tie = tie.Tie(kind)
         if stem:

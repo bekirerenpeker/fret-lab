@@ -4,7 +4,7 @@ from fractions import Fraction
 from math import floor
 
 from core.models.note import Note
-from core.models.quantized import Quantized, QuantizedBar, QuantizedNote
+from core.models.quantized import PartNotes, QuantizedBar, QuantizedNote
 from core.models.rhythm import Rhythm
 from core.quantize.grid import BeatGrid
 from core.quantize.settings import QuantizeSettings
@@ -49,7 +49,7 @@ def _snap_end(position: float, settings: QuantizeSettings) -> Fraction:
 
 def quantize(
     notes: list[Note], rhythm: Rhythm, settings: dict[str, QuantizeSettings]
-) -> Quantized:
+) -> PartNotes:
     """Place notes (in seconds) on the rhythm's beat grid: bar, beat in the bar, length in beats.
 
     settings: region guid -> that region's settings; each note uses its own region's (note.region),
@@ -135,4 +135,4 @@ def quantize(
                     merged.get(number, 0),
                 )
             )
-    return Quantized(bars, result)
+    return PartNotes(bars, result)

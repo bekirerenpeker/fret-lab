@@ -3,10 +3,12 @@ from collections.abc import Awaitable, Callable
 from nicegui import run, ui
 
 from core.actions.fretting import calculate_fretting, load_fretting, load_fretting_setup
+from core.actions.parts import for_enabled_parts
 from core.fretting.settings import FrettingSetup, default_max_fret
 from core.fretting.tunings import BASS_STRING_COUNTS, CUSTOM, PRESETS, STRING_COUNTS, note_name, parse_note
 from core.models.track import Track
 from gui import state
+from gui.pages.track.components.part_picker import current_part, parts_note, report
 
 MAX_CAPO = 12
 MAX_FRET_LIMIT = 30
@@ -15,22 +17,25 @@ MAX_TRANSPOSE = 24
 
 async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[None]]) -> None:
     """ "Calculate fretting…": the instrument (strings, tuning, capo, max fret; starting from the last used),
-    transposing and fitting the notes into its range, Calculate. Gives every note of the score a string and a fret in the background; on_calculated runs
-    afterwards."""
+    transposing and fitting the notes into its range, Calculate. Gives every note of the score of every part
+    that is on (the same setup for each) a string and a fret in the background; on_calculated runs
+    afterwards. Starts from the setup of the part shown in the tabs."""
     project_folder = state.project_folder
     if project_folder is None:
         return
-    setup = load_fretting_setup(project_folder, track.guid)
+    shown, parts = current_part(project_folder, track.guid)
+    setup = load_fretting_setup(project_folder, track.guid, shown.id if shown else "all")
     if len(setup.tuning) != setup.strings or setup.strings not in PRESETS:
         setup = FrettingSetup()
     tuning: list[str] = list(setup.tuning)  # the string fields' text, low -> high
-    replaces = load_fretting(project_folder, track.guid) is not None
+    replaces = any(load_fretting(project_folder, track.guid, p.id) is not None for p in parts)
 
     with ui.dialog() as dialog, ui.card().classes("w-[40rem] max-w-full"):
         ui.label("Calculate fretting").classes("text-lg font-bold")
         ui.label(
             "Gives every note of the score a string and a fret, keeping the hand in few, easy positions. "
             "Uses the notes the sheet music writes (with the settings it was last generated with)."
+            + parts_note(parts)
             + (" Replaces the current fretting." if replaces else "")
         ).classes("text-sm text-grey-8")
         with ui.column().classes("w-full gap-3") as form:
@@ -232,15 +237,16 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
             fit_fret=int(fit_fret_input.value or setup.fit_fret),
         )
         set_running(True)
-        try:
-            await run.io_bound(calculate_fretting, project_folder, track.guid, chosen)
-        except Exception as e:  # no quantized notes any more, bad setup, ...
-            set_running(False)
-            check()
-            error.set_text(f"Could not calculate the fretting: {e or type(e).__name__}")
-            error.set_visibility(True)
-            return
+        done, errors = await run.io_bound(
+            for_enabled_parts,
+            project_folder,
+            track.guid,
+            lambda part_id: calculate_fretting(project_folder, track.guid, chosen, part_id),
+        )
         set_running(False)
+        if not report(done, errors, "calculate the fretting", error):
+            check()
+            return
         dialog.close()
         ui.notify("Fretting calculated", type="positive")
         await on_calculated()

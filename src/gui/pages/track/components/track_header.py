@@ -3,7 +3,7 @@ from collections.abc import Awaitable, Callable
 from nicegui import ui
 
 from core.actions.fretting import fretting_file
-from core.actions.quantize import load_quantized
+from core.actions.parts import enabled_parts
 from core.models.track import Track
 from gui import jobs, state
 from gui.pages.track.components.fretting_dialog import fretting_dialog
@@ -123,11 +123,12 @@ def track_header(
                     tab_reason = ui.item_label("Needs a fretting: use Calculate fretting… first").props("caption")
 
     def update_menu() -> None:
-        """The menu opens: sheet music / fretting only once the track has quantized notes, the tab once it has
-        a fretting (they may be new)."""
+        """The menu opens: sheet music / fretting only once the track has quantized notes (in a part that is on),
+        the tab once a part that is on has a fretting (they may be new)."""
         folder = state.project_folder
-        quantized = folder is not None and load_quantized(folder, track.guid) is not None
-        fretted = folder is not None and fretting_file(folder, track.guid).is_file()
+        parts = enabled_parts(folder, track.guid) if folder is not None else []
+        quantized = bool(parts)
+        fretted = folder is not None and any(fretting_file(folder, track.guid, p.id).is_file() for p in parts)
         for item, reason, ready in (
             (sheet_item, sheet_reason, quantized),
             (fretting_item, fretting_reason, quantized),

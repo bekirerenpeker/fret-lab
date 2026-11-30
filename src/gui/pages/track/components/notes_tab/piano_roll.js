@@ -8,6 +8,29 @@ const MIN_SPAN = 12; // show at least an octave
 const MARGIN = 2; // extra semitones above / below the notes found
 const NOTE_EDGE = "#ffffff"; // white line at each note start: the strongest contrast against the blue fill
 const PITCH_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const STROKE_MIN_PX = 6; // closer together than this: no stroke arrows (zoomed too far out)
+
+// a stroke direction arrow: a stem from y0 to y1 with the head at the end it points to (down = towards y1)
+function strokeArrow(ctx, x, y0, y1, down, sure) {
+  ctx.save();
+  ctx.globalAlpha = sure ? 0.9 : 0.35;
+  ctx.strokeStyle = "#37474f";
+  ctx.fillStyle = "#37474f";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x, y0);
+  ctx.lineTo(x, y1);
+  ctx.stroke();
+  const tip = down ? y1 : y0;
+  const back = down ? -4 : 4;
+  ctx.beginPath();
+  ctx.moveTo(x, tip);
+  ctx.lineTo(x - 3, tip + back);
+  ctx.lineTo(x + 3, tip + back);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
 
 export default {
   template: `
@@ -22,6 +45,7 @@ export default {
     height: Number, // pixels
     instruments: Array, // optional: [{name, color}], with noteInstruments: notes drawn in their instrument's
     noteInstruments: Array, // colour (only when there are several), hover shows the instrument
+    strokes: Array, // optional, flat: [start_sec, 1 down / -1 up, from the audio (0/1), ...]: arrows at the top
   },
   data() {
     return { viewTime: 0, viewZoom: 1, viewSegments: [] };
@@ -29,6 +53,7 @@ export default {
   watch: {
     notes() { this.fitPitchRange(); this.draw(); },
     noteInstruments() { this.draw(); },
+    strokes() { this.draw(); },
     height() { this.$nextTick(this.draw); },
   },
   mounted() {
@@ -225,6 +250,18 @@ export default {
           ctx.fillStyle = NOTE_EDGE;
           ctx.fillRect(x, y, 2, barHeight); // start line
         }
+      }
+
+      // stroke directions: arrows along the top (faint: from the pendulum rule)
+      const strokes = this.strokes || [];
+      let lastX = -Infinity;
+      for (let i = 0; i < strokes.length; i += 3) {
+        const s = strokes[i];
+        if (s < tFirst - 1 || s > tLast) continue;
+        const x = toX(s) + 4;
+        if (x - lastX < STROKE_MIN_PX) continue;
+        lastX = x;
+        strokeArrow(ctx, x, 2, 14, strokes[i + 1] > 0, strokes[i + 2]);
       }
 
       // playhead: the current time is always at the center

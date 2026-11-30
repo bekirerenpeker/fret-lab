@@ -16,6 +16,7 @@ from gui import state
 from gui.pages.track.components.audio_tab.audio_view import AudioView
 from gui.pages.track.components.audio_tab.channel_lane import ChannelLane
 from gui.pages.track.components.fretting_tab.fretting_sidebar import FrettingSidebar
+from gui.pages.track.components.part_picker import PartPicker
 from gui.pages.track.components.fretting_tab.tab_roll import TabRoll
 from gui.pages.track.components.rhythm_tab.beat_lines import BeatLines
 
@@ -23,14 +24,15 @@ LANE_HEIGHT = 40
 
 
 class FrettingTab(ui.column):
-    """The fretting (string + fret of every note) as a tab roll on the beat / bar grid, thin waveform lanes
+    """The fretting (string + fret of every note) of one part as a tab roll on the beat / bar grid, thin waveform lanes
     below, player with a synth that rings like a guitar and the metronome. Bars that are hard to play are
     tinted red. On the right: the setup used and each region's preferences. Above: a notice when the inputs
-    changed since it was calculated, with "Calculate again" (the last-used setup).
+    changed since it was calculated, with "Calculate again" (the part's last-used setup). At the top, the Part
+    dropdown (when there are several parts).
 
     Built the first time the tab is opened. show() runs every time it is opened (or the fretting was
-    calculated again): it shows a message until there are quantized notes / a fretting, and loads the
-    fretting again when its file changed.
+    calculated again, or another part picked): it shows a message until there are quantized notes / a
+    fretting, and loads the fretting again when its file (or the part) changed.
     """
 
     def __init__(self, track: Track) -> None:
@@ -45,8 +47,12 @@ class FrettingTab(ui.column):
         self._notice: ui.row | None = None
         self._again_button: ui.button | None = None
         self._again_spinner: ui.spinner | None = None
-        self._shown_version: int | None = None  # mtime of the fretting file shown
+        self._shown: tuple[str, int] | None = None  # (part id, mtime of the fretting file) shown
         self._message: str | None = None  # which message is shown
+        self._part_id: str | None = None  # the part shown
+        with self:
+            self._picker = PartPicker(track.guid, self.show)
+            self._body = ui.column().classes("w-full gap-2")
 
     def show(self) -> None:
         project_folder = state.project_folder
@@ -54,20 +60,25 @@ class FrettingTab(ui.column):
             return
         self.built = True
         track_id = self.track.guid
+        part, for_part = self._picker.update(project_folder)
         rhythm = load_rhythm(project_folder, track_id)
         if rhythm is None or load_quantized(project_folder, track_id) is None:
             self._show_message("quantized")
             return
-        file = fretting_file(project_folder, track_id)
-        fretting = load_fretting(project_folder, track_id)
+        if part is None:
+            self._show_message("off")
+            return
+        self._part_id = part.id
+        file = fretting_file(project_folder, track_id, part.id)
+        fretting = load_fretting(project_folder, track_id, part.id)
         if fretting is None:
-            self._show_message("fretting")
+            self._show_message("fretting", for_part)
             return
         if self._view is None:
-            self.clear()
+            self._body.clear()
             self._message = None
-            self._shown_version = None
-            with self:
+            self._shown = None
+            with self._body:
                 self._build()
         assert self._view is not None and self._roll is not None and self._lines is not None
         assert self._sidebar is not None
@@ -76,18 +87,18 @@ class FrettingTab(ui.column):
         self._sidebar.show(regions, fretting.setup, (fretting.moved, fretting.merged))
         self._lines.set_rhythm(rhythm)
         self._view.set_metronome_beats(rhythm.beats, rhythm.downbeats)
-        version = file.stat().st_mtime_ns
-        if version != self._shown_version:
+        shown = (part.id, file.stat().st_mtime_ns)
+        if shown != self._shown:
             view = fretting_view(fretting, rhythm)
             self._roll.set_fretting(fretting.setup.tuning, fretting.setup.capo, fretting.setup.max_fret, view)
             self._view.set_synth_notes(view["synth"])
             self._lines.set_problems(view["problems"])
-            self._shown_version = version
+            self._shown = shown
         self._update_notice()
 
     def _update_notice(self) -> None:
-        if self._notice is not None and state.project_folder is not None:
-            self._notice.set_visibility(fretting_out_of_date(state.project_folder, self.track.guid))
+        if self._notice is not None and state.project_folder is not None and self._part_id is not None:
+            self._notice.set_visibility(fretting_out_of_date(state.project_folder, self.track.guid, self._part_id))
 
     async def _preferences_changed(self, region_guid: str, settings: dict) -> None:
         assert state.project_folder is not None
@@ -99,16 +110,16 @@ class FrettingTab(ui.column):
         self._update_notice()
 
     async def _calculate_again(self) -> None:
-        """Calculate again with the setup it was last calculated with (no dialog)."""
-        project_folder = state.project_folder
-        fretting = load_fretting(project_folder, self.track.guid) if project_folder else None
+        """Calculate the shown part again with the setup it was last calculated with (no dialog)."""
+        project_folder, part_id = state.project_folder, self._part_id
+        fretting = load_fretting(project_folder, self.track.guid, part_id) if project_folder and part_id else None
         if fretting is None or self._again_button is None or self._again_spinner is None:
             return
         button, spinner = self._again_button, self._again_spinner
         button.set_enabled(False)
         spinner.set_visibility(True)
         try:
-            await run.io_bound(calculate_fretting, project_folder, self.track.guid, fretting.setup)
+            await run.io_bound(calculate_fretting, project_folder, self.track.guid, fretting.setup, part_id)
         except Exception as e:  # no quantized notes any more, ...
             ui.notify(f"Could not calculate the fretting: {e or type(e).__name__}", type="negative")
             return
@@ -118,20 +129,22 @@ class FrettingTab(ui.column):
         ui.notify("Fretting calculated", type="positive")
         self.show()
 
-    def _show_message(self, which: str) -> None:
-        if self._message == which:
+    def _show_message(self, which: str, for_part: str = "") -> None:
+        if self._message == which + for_part:
             return
-        self.clear()
+        self._body.clear()
         self._view = self._roll = self._lines = self._sidebar = self._notice = None
-        self._shown_version = None
-        self._message = which
-        with self, ui.column().classes("w-full items-center mt-12 gap-2 text-grey-7"):
+        self._shown = None
+        self._message = which + for_part
+        with self._body, ui.column().classes("w-full items-center mt-12 gap-2 text-grey-7"):
             with ui.row().classes("items-center gap-2"):
                 ui.icon("tune", size="md")
                 if which == "quantized":
                     ui.label("No quantized notes yet: the fretting is calculated from them.")
+                elif which == "off":
+                    ui.label("Every part is switched off: switch one on in the Quantized tab.")
                 else:
-                    ui.label('No fretting yet: use "Calculate fretting…" in the track menu (top right).')
+                    ui.label(f'No fretting{for_part} yet: use "Calculate fretting…" in the track menu (top right).')
             if which == "quantized":
                 ui.label("Calculate the notes and the rhythm (track menu), then open the Quantized tab.").classes(
                     "text-sm"

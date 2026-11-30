@@ -6,12 +6,13 @@ from pathlib import Path
 
 import orjson
 
-from core.actions.quantize import load_quantized, region_quantize_settings
+from core.actions.parts import part_folder, part_hash
+from core.actions.quantize import load_part, region_quantize_settings
 from core.actions.region import get_regions
 from core.actions.rhythm import load_rhythm
 from core.actions.sheet_music import load_sheet_music_settings
 from core.actions.track import get_track_folder, load_track_metadata
-from core.constants import TRACK_FRETTING_FILENAME, TRACK_QUANTIZED_FILENAME, TRACK_RHYTHM_FILENAME
+from core.constants import TRACK_FRETTING_FILENAME, TRACK_RHYTHM_FILENAME
 from core.fingerprint import fingerprint
 from core.fretting.fretting import NoteIn, fret_notes
 from core.fretting.settings import FRETTING_SETTINGS_KEY, FrettingPreferences, FrettingSetup
@@ -23,8 +24,8 @@ from core.serialize import class_from_dict, dict_from_class
 from core.sheet_music.notation import VOICE_BASS, ScoreNote, bar_starts, score_notes
 
 
-def fretting_file(project_folder: str, track_id: str) -> Path:
-    return get_track_folder(project_folder, track_id) / TRACK_FRETTING_FILENAME
+def fretting_file(project_folder: str, track_id: str, part_id: str) -> Path:
+    return part_folder(project_folder, track_id, part_id) / TRACK_FRETTING_FILENAME
 
 
 def region_fretting_preferences(region: Region) -> FrettingPreferences:
@@ -32,40 +33,41 @@ def region_fretting_preferences(region: Region) -> FrettingPreferences:
     return class_from_dict(FrettingPreferences, region.settings.get(FRETTING_SETTINGS_KEY, {}))
 
 
-def load_fretting(project_folder: str, track_id: str) -> Fretting | None:
-    """The fretting as last calculated (fretting.json), or None if it never was."""
-    file = fretting_file(project_folder, track_id)
+def load_fretting(project_folder: str, track_id: str, part_id: str) -> Fretting | None:
+    """The part's fretting as last calculated (fretting.json), or None if it never was."""
+    file = fretting_file(project_folder, track_id, part_id)
     if not file.is_file():
         return None
     return class_from_dict(Fretting, orjson.loads(file.read_bytes()))
 
 
-def load_fretting_setup(project_folder: str, track_id: str) -> FrettingSetup:
-    """The setup the fretting was last calculated with (defaults if it never was)."""
-    fretting = load_fretting(project_folder, track_id)
+def load_fretting_setup(project_folder: str, track_id: str, part_id: str) -> FrettingSetup:
+    """The setup the part's fretting was last calculated with (defaults if it never was)."""
+    fretting = load_fretting(project_folder, track_id, part_id)
     return fretting.setup if fretting else FrettingSetup()
 
 
-def _inputs_fingerprint(project_folder: str, track_id: str, setup: FrettingSetup) -> str:
-    """What the fretting is made from: the quantized notes, the rhythm, the setup, the notation settings
+def _inputs_fingerprint(project_folder: str, track_id: str, part_id: str, setup: FrettingSetup) -> str:
+    """What the fretting is made from: the part's quantized notes, the rhythm, the setup, the notation settings
     whose notes it uses, which regions are in free time and every region's fretting preferences."""
     folder = get_track_folder(project_folder, track_id)
     regions = get_regions(load_track_metadata(project_folder, track_id), project_folder)
     return fingerprint(
-        [folder / TRACK_QUANTIZED_FILENAME, folder / TRACK_RHYTHM_FILENAME],
+        [folder / TRACK_RHYTHM_FILENAME],
         {
+            "part": part_hash(project_folder, track_id, part_id),
             "setup": dict_from_class(setup),
-            "notation": dict_from_class(load_sheet_music_settings(project_folder, track_id)),
+            "notation": dict_from_class(load_sheet_music_settings(project_folder, track_id, part_id)),
             "free_regions": sorted(r.guid for r in regions if region_quantize_settings(r).free_time),
             "preferences": {r.guid: dict_from_class(region_fretting_preferences(r)) for r in regions},
         },
     )
 
 
-def fretting_out_of_date(project_folder: str, track_id: str) -> bool:
-    """The fretting's inputs changed since it was calculated (also True without a fingerprint). False when
-    there is no fretting."""
-    file = fretting_file(project_folder, track_id)
+def fretting_out_of_date(project_folder: str, track_id: str, part_id: str) -> bool:
+    """The part's fretting's inputs changed since it was calculated (also True without a fingerprint). False
+    when there is no fretting."""
+    file = fretting_file(project_folder, track_id, part_id)
     if not file.is_file():
         return False
     saved = orjson.loads(file.read_bytes())
@@ -73,7 +75,7 @@ def fretting_out_of_date(project_folder: str, track_id: str) -> bool:
     if not stored:
         return True
     setup = class_from_dict(FrettingSetup, saved.get("setup", {}))
-    return stored != _inputs_fingerprint(project_folder, track_id, setup)
+    return stored != _inputs_fingerprint(project_folder, track_id, part_id, setup)
 
 
 def _fit(notes: list[ScoreNote], setup: FrettingSetup) -> tuple[list[ScoreNote], int, int]:
@@ -105,10 +107,10 @@ def _fit(notes: list[ScoreNote], setup: FrettingSetup) -> tuple[list[ScoreNote],
     return sorted(result.values(), key=lambda n: (n.start, n.pitch)), moved, dropped
 
 
-def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup) -> Fretting:
-    """String + fret for every note of the score (the notes the sheet music writes, with the settings it was
-    last generated with), saved to fretting.json. Raises ValueError without quantized notes / on a bad setup."""
-    quantized = load_quantized(project_folder, track_id)
+def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup, part_id: str) -> Fretting:
+    """String + fret for every note of one part's score (the notes its sheet music writes, with the settings
+    it was last generated with), saved to its fretting.json. Raises ValueError without quantized notes / on a bad setup."""
+    quantized = load_part(project_folder, track_id, part_id)
     rhythm = load_rhythm(project_folder, track_id)
     if quantized is None or rhythm is None or not quantized.bars:
         raise ValueError("The track has no quantized notes yet")
@@ -117,10 +119,10 @@ def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup)
         raise ValueError("The capo must be below the max fret")
     if setup.fit_range and not setup.capo < setup.fit_fret <= setup.max_fret:
         raise ValueError("The fit-to-range fret must be above the capo and at most the max fret")
-    stamp = _inputs_fingerprint(project_folder, track_id, setup)  # of the inputs as read here
+    stamp = _inputs_fingerprint(project_folder, track_id, part_id, setup)  # of the inputs as read here
     track = load_track_metadata(project_folder, track_id)
     regions = get_regions(track, project_folder)
-    notation = load_sheet_music_settings(project_folder, track_id)
+    notation = load_sheet_music_settings(project_folder, track_id, part_id)
     free_regions = {r.guid for r in regions if region_quantize_settings(r).free_time}
     preferences = {r.guid: region_fretting_preferences(r) for r in regions}
 
@@ -166,7 +168,15 @@ def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup)
             left_out.append(LeftOutNote(**fields, reason=out.reason))
             bars[bar].left_out += 1
         else:
-            fretted.append(FrettedNote(**fields, string=out.string, fret=out.fret))
+            fretted.append(
+                FrettedNote(
+                    **fields,
+                    string=out.string,
+                    fret=out.fret,
+                    stroke=n.source.stroke,
+                    stroke_sure=n.source.stroke_sure,
+                )
+            )
     hand: list[HandPosition] = []
     for step in result.steps:
         bar, beat = bar_beat(notes[step.first_note].start)
@@ -192,7 +202,7 @@ def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup)
         hand=hand,
         bars=[bars[number] for number in numbers],
     )
-    file = fretting_file(project_folder, track_id)
+    file = fretting_file(project_folder, track_id, part_id)
     tmp = file.with_suffix(".tmp")
     tmp.write_bytes(orjson.dumps(dict_from_class(fretting)))  # compact (long lists)
     os.replace(tmp, file)
@@ -209,6 +219,7 @@ def fretting_view(fretting: Fretting, rhythm: Rhythm) -> dict[str, list]:
     - hand: [start_sec, position, reach, fretted (0/1), ...] per step
     - shapes: [[barre, partials, held], ...] per step (as in HandPosition), for the fretboard
     - problems: [start_sec, end_sec, left_out, stretches, jumps, ...] for the bars that have any
+    - strokes: [start_sec, 1 down / -1 up, from the audio (0/1), ...] per strum
     """
     grid = BeatGrid(rhythm)
     starts = [grid.position(n.bar, n.beat) for n in fretting.notes]
@@ -222,10 +233,15 @@ def fretting_view(fretting: Fretting, rhythm: Rhythm) -> dict[str, list]:
         next_on_string[note.string] = starts[i]
     notes: list[float] = []
     synth: list[float] = []
+    strokes: list[float] = []
+    stroked: set[Fraction] = set()
     for note, start, end in zip(fretting.notes, starts, ends):
         a, b = round(grid.to_sec(start), 4), round(grid.to_sec(end), 4)
         notes += [a, b, note.string, note.fret, note.pitch, int(note.voice == VOICE_BASS)]
         synth += [a, b, note.pitch, note.velocity]
+        if note.stroke and start not in stroked:
+            stroked.add(start)
+            strokes += [a, 1 if note.stroke == "down" else -1, int(note.stroke_sure)]
     left_out: list[float] = []
     for note in fretting.left_out:
         start = grid.position(note.bar, note.beat)
@@ -258,4 +274,5 @@ def fretting_view(fretting: Fretting, rhythm: Rhythm) -> dict[str, list]:
         "hand": hand,
         "shapes": shapes,
         "problems": problems,
+        "strokes": strokes,
     }

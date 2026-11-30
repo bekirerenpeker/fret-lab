@@ -1,31 +1,62 @@
+import dataclasses
 from collections.abc import Callable
 
 from nicegui import ui
 
 from core.models.region import Region
+from core.quantize.parts import SPLITTERS, PartsSetup
+from core.quantize.strokes import STROKE_CHOICES
 from core.quantize.settings import QUANTIZE_SETTINGS_KEY, QuantizeSettings
 from gui.pages.process.components.settings_form import settings_form
 
 
 class QuantizedSidebar:
-    """Collapsible panel on the right of the quantized tab: one item per region (priority order, topmost
-    first) with that region's quantize settings.
+    """Collapsible panel on the right of the quantized tab: the Parts card (how the notes are split into parts,
+    which parts are on), then one item per region (priority order, topmost first) with that region's quantize
+    settings.
 
     on_region_change(region_guid, settings) is called with the full settings whenever one changes,
-    and with {} when they are reset to the defaults.
+    and with {} when they are reset to the defaults. on_parts_change(setup) with the whole parts setup
+    whenever any of it changes.
     """
 
-    def __init__(self, on_region_change: Callable[[str, dict], object]) -> None:
+    def __init__(
+        self, on_region_change: Callable[[str, dict], object], on_parts_change: Callable[[PartsSetup], object]
+    ) -> None:
         self.on_region_change = on_region_change
+        self.on_parts_change = on_parts_change
         self.regions: list[Region] = []
+        self.setup = PartsSetup()
+        self.parts: list[dict] = []  # parts_summary of the last quantizing
         self.is_open = True
         self.expanded: set[str] = set()  # open items (kept when the list is rebuilt)
         self._render()
 
-    def show(self, regions: list[Region]) -> None:
-        """Rebuild with these regions (every time the tab is opened: they may have changed)."""
+    def show(self, regions: list[Region], setup: PartsSetup) -> None:
+        """Rebuild with these regions and parts setup (every time the tab is opened: they may have changed)."""
         self.regions = regions
+        self.setup = setup
         self._render.refresh()
+
+    def set_parts(self, parts: list[dict]) -> None:
+        """The parts of the last quantizing (parts_summary): their rows."""
+        self.parts = parts
+        self._part_rows.refresh()
+
+    def _changed(self, **changes) -> None:
+        self.setup = dataclasses.replace(self.setup, **changes)
+        return self.on_parts_change(self.setup)
+
+    def _splitter_changed(self, key: str) -> object:
+        if key == self.setup.splitter:
+            return None
+        result = self._changed(splitter=key, settings={})
+        self._splitter_settings.refresh()
+        return result
+
+    def _switch(self, part_id: str, on: bool) -> object:
+        off = [i for i in self.setup.off if i != part_id] + ([] if on else [part_id])
+        return self._changed(off=off)
 
     def _toggle(self) -> None:
         self.is_open = not self.is_open
@@ -62,8 +93,61 @@ class QuantizedSidebar:
                 "Per region, top region first. A note uses the region it starts in. "
                 "Regions are edited in the Audio tab."
             ).classes("text-xs text-grey-7")
+            self._parts_card()
             for region in self.regions:
                 self._region_item(region)
+
+    def _parts_card(self) -> None:
+        with ui.card().props("flat bordered").classes("w-full gap-1 p-2"):
+            ui.label("Parts").classes("font-bold")
+            ui.label(
+                "Splits the notes into parts (like separate guitars): each is written, fretted and tabbed on "
+                "its own. Switched-off parts are left out of the next steps."
+            ).classes("text-xs text-grey-7")
+            ui.select(
+                {key: s.name for key, s in SPLITTERS.items()},
+                label="Split",
+                value=self.setup.splitter,
+                on_change=lambda e: self._splitter_changed(e.value),
+            ).props("dense").classes("w-full")
+            self._splitter_settings()
+            self._part_rows()
+            ui.select(
+                STROKE_CHOICES,
+                label="Stroke directions",
+                value=self.setup.strokes,
+                on_change=lambda e: self._changed(strokes=e.value) if e.value != self.setup.strokes else None,
+            ).props("dense").classes("w-full").tooltip(
+                "Down / up arrows on the strums (3+ notes together), also written into the sheet music and tab. "
+                "Pendulum: down on the main pulse of the strumming, up in between. From audio: measured in the "
+                "audio (which strings sound first), checked against the bars around; where it can't tell, "
+                "the pendulum. Faint arrows: from the pendulum."
+            )
+
+    @ui.refreshable_method
+    def _splitter_settings(self) -> None:
+        settings_form(
+            SPLITTERS[self.setup.splitter].settings,
+            self.setup.settings,
+            lambda values: self._changed(settings=values),
+            compact=True,
+            on_reset=lambda: self._changed(settings={}),
+        )
+
+    @ui.refreshable_method
+    def _part_rows(self) -> None:
+        if len(self.parts) < 2:
+            return
+        for part in self.parts:
+            with ui.row().classes("w-full items-center no-wrap gap-2"):
+                ui.element("div").classes("rounded shrink-0").style(
+                    f"width: 14px; height: 14px; background: {part['color']}; border: 1px solid rgba(0, 0, 0, 0.2)"
+                )
+                ui.label(part["name"]).classes("flex-1 ellipsis")
+                ui.label(f"{part['count']} notes").classes("text-xs text-grey-7")
+                ui.switch(
+                    value=part["enabled"], on_change=lambda e, i=part["id"]: self._switch(i, e.value)
+                ).props("dense")
 
     def _region_item(self, region: Region) -> None:
         with ui.card().props("flat bordered").classes("w-full p-0"), self._expansion(region.guid) as item:

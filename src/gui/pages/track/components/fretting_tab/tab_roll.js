@@ -13,6 +13,29 @@ const NUMBERS_MIN_PX_PER_SEC = 50; // zoomed out further: fret numbers become sm
 const HOVER_PX = 8; // how close to a fret number / mark counts as on it
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const LEFT_OUT_COLOR = "#e53935";
+const STROKE_MIN_PX = 6; // closer together than this: no stroke arrows (zoomed too far out)
+
+// a stroke direction arrow: a stem from y0 to y1 with the head at the end it points to (down = towards y1)
+function strokeArrow(ctx, x, y0, y1, down, sure) {
+  ctx.save();
+  ctx.globalAlpha = sure ? 0.9 : 0.35;
+  ctx.strokeStyle = "#37474f";
+  ctx.fillStyle = "#37474f";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x, y0);
+  ctx.lineTo(x, y1);
+  ctx.stroke();
+  const tip = down ? y1 : y0;
+  const back = down ? -4 : 4;
+  ctx.beginPath();
+  ctx.moveTo(x, tip);
+  ctx.lineTo(x - 3, tip + back);
+  ctx.lineTo(x + 3, tip + back);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
 
 // ----- the fretboard -----
 const BOARD_PAD = 9; // px above the highest / below the lowest string
@@ -51,6 +74,7 @@ export default {
     hand: Array, // flat per step: [start_sec, position, reach, fretted (0/1), ...]
     shapes: Array, // per step: [barre [fret, from, to] or [], partials [[fret, from, to], ...], held [[string, fret], ...]]
     max_fret: Number, // the highest fret on the neck (not counted from the capo)
+    strokes: Array, // flat: [start_sec, 1 down / -1 up, from the audio (0/1), ...]: arrows in the top strip
   },
   data() {
     return { viewTime: 0, viewZoom: 1, viewSegments: [], hover: null };
@@ -65,6 +89,7 @@ export default {
     left_out() { this.draw(); },
     hand() { this.draw(); },
     shapes() { this.draw(); },
+    strokes() { this.draw(); },
     max_fret() { this.draw(); },
     strings() { this.$nextTick(this.draw); },
     capo() { this.draw(); },
@@ -233,6 +258,18 @@ export default {
         ctx.fillRect(x - w / 2, y - 8, w, 16);
         ctx.fillStyle = "#212121";
         ctx.fillText(text, x, y + 1);
+      }
+
+      // stroke directions: arrows in the strip above the strings, just right of the strum (faint: pendulum rule)
+      const strokes = this.strokes || [];
+      let lastX = -Infinity;
+      for (let i = 0; i < strokes.length; i += 3) {
+        const s = strokes[i];
+        if (s < tFirst - 1 || s > tLast) continue;
+        const x = toX(s) + 9;
+        if (x - lastX < STROKE_MIN_PX) continue;
+        lastX = x;
+        strokeArrow(ctx, x, 1, LEFT_STRIP - 1, strokes[i + 1] > 0, strokes[i + 2]);
       }
 
       // left-out notes: red marks in the strip above the strings

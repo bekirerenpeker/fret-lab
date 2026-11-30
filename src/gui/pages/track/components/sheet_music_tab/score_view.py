@@ -28,20 +28,27 @@ def _check_track(track_id: str) -> str:
     return state.project_folder
 
 
-@app.get("/track-sheet-music/{track_id}")
-def _track_sheet_music(track_id: str) -> FileResponse:
-    """Serves a track's score (MusicXML) from the currently open project."""
-    return _musicxml_response(sheet_music_file(_check_track(track_id), track_id), "No sheet music yet")
+def _part_file(file, track_id: str, part_id: str) -> Path:
+    try:
+        return file(_check_track(track_id), track_id, part_id)
+    except ValueError:  # not a part id
+        raise HTTPException(status_code=404, detail="Part not found") from None
 
 
-@app.get("/track-tab/{track_id}")
-def _track_tab(track_id: str) -> FileResponse:
-    """Serves a track's tab (MusicXML) from the currently open project."""
-    return _musicxml_response(tab_file(_check_track(track_id), track_id), "No tab yet")
+@app.get("/track-sheet-music/{track_id}/{part_id}")
+def _track_sheet_music(track_id: str, part_id: str) -> FileResponse:
+    """Serves the score (MusicXML) of a track's part from the currently open project."""
+    return _musicxml_response(_part_file(sheet_music_file, track_id, part_id), "No sheet music yet")
+
+
+@app.get("/track-tab/{track_id}/{part_id}")
+def _track_tab(track_id: str, part_id: str) -> FileResponse:
+    """Serves the tab (MusicXML) of a track's part from the currently open project."""
+    return _musicxml_response(_part_file(tab_file, track_id, part_id), "No tab yet")
 
 
 class ScoreView(ui.element, component="score_view.js"):
-    """The track's score rendered and played by alphaTab: a toolbar (play / pause, stop, position, speed,
+    """The score of one of the track's parts rendered and played by alphaTab: a toolbar (play / pause, stop, position, speed,
     loop, metronome, count-in, volume, zoom, layout, Export PDF) above the score, which scrolls inside its own
     box. All of it runs in the browser.
 
@@ -49,9 +56,10 @@ class ScoreView(ui.element, component="score_view.js"):
     only; it plays from the strings and frets (alphaTab works the pitch out from them, the tuning and capo).
     """
 
-    def __init__(self, track_id: str, tab: bool = False) -> None:
+    def __init__(self, track_id: str, part_id: str, tab: bool = False) -> None:
         super().__init__()
         self._track_id = track_id
+        self._part_id = part_id
         self._file = tab_file if tab else sheet_music_file
         self._route = "track-tab" if tab else "track-sheet-music"
         self._props["tab"] = tab
@@ -65,9 +73,11 @@ class ScoreView(ui.element, component="score_view.js"):
         elif result.get("error"):
             ui.notify(f"Could not save the PDF: {result['error']}", type="negative", multi_line=True)
 
-    def reload(self) -> None:
-        """Load the score file again (after it was generated again)."""
+    def reload(self, part_id: str | None = None) -> None:
+        """Load the score file again (after it was generated again), or another part's (part_id)."""
         assert state.project_folder is not None
-        file = self._file(state.project_folder, self._track_id)
+        if part_id is not None:
+            self._part_id = part_id
+        file = self._file(state.project_folder, self._track_id, self._part_id)
         version = file.stat().st_mtime_ns if file.is_file() else 0
-        self._props["url"] = f"/{self._route}/{self._track_id}?v={version}"
+        self._props["url"] = f"/{self._route}/{self._track_id}/{self._part_id}?v={version}"

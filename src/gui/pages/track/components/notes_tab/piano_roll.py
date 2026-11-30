@@ -21,6 +21,7 @@ class PianoRoll(ui.element, component="piano_roll.js"):
         self._props["notes"] = []
         self._props["instruments"] = []
         self._props["noteInstruments"] = []
+        self._props["strokes"] = []
 
     def set_notes(self, flat: list[float]) -> None:
         """flat: flat_notes(notes), shared with the synth."""
@@ -30,5 +31,14 @@ class PianoRoll(ui.element, component="piano_roll.js"):
         """Colour each note by its instrument (when there are several) and show it on hover.
         notes: the same notes (same order) as given to set_notes."""
         index = {i.name: k for k, i in enumerate(instruments)}
-        self._props["instruments"] = [{"name": i.name, "color": i.color} for i in instruments]
-        self._props["noteInstruments"] = [index.get(n.instrument, 0) for n in notes]
+        self.set_groups([{"name": i.name, "color": i.color} for i in instruments], [index.get(n.instrument, 0) for n in notes])
+
+    def set_strokes(self, flat: list[float]) -> None:
+        """Stroke direction arrows at the top: [start_sec, 1 down / -1 up, from the audio (0/1), ...]."""
+        self._props["strokes"] = flat
+
+    def set_groups(self, groups: list[dict], note_groups: list[int]) -> None:
+        """Colour each note by its group (instrument, part, ...; when there are several) and show the group's
+        name on hover. groups: [{name, color}]; note_groups: each note's index in groups, in set_notes order."""
+        self._props["instruments"] = groups
+        self._props["noteInstruments"] = note_groups

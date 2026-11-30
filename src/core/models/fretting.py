@@ -19,6 +19,8 @@ class FrettedNote:
     voice: str  # "melody" / "bass"
     string: int  # 1 = highest, as in tab
     fret: int  # counted from the capo, as written in tab (0 = open / the capo)
+    stroke: str | None = None  # "down" / "up": its quantized note's stroke direction
+    stroke_sure: bool = False  # ... from the audio (not the pendulum rule)
 
 
 @dataclass

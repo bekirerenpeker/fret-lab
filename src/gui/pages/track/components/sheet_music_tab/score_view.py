@@ -73,6 +73,10 @@ class ScoreView(ui.element, component="score_view.js"):
         elif result.get("error"):
             ui.notify(f"Could not save the PDF: {result['error']}", type="negative", multi_line=True)
 
+    def fit(self) -> None:
+        """Size it to fill the window from where it starts down (after something above it appeared / went)."""
+        self.run_method("fit")
+
     def reload(self, part_id: str | None = None) -> None:
         """Load the score file again (after it was generated again), or another part's (part_id)."""
         assert state.project_folder is not None

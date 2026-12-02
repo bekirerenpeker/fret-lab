@@ -8,8 +8,6 @@ from gui import state
 from gui.pages.track.components.part_picker import PartPicker
 from gui.pages.track.components.sheet_music_tab.score_view import ScoreView
 
-NOTICE_HEIGHT_PX = 40  # the out-of-date notice + the gap under it
-PICKER_HEIGHT_PX = 48  # the Part dropdown, when shown
 FRETTING_OLD_TEXT = "The fretting is out of date: calculate it again in the Fretting tab."
 TAB_OLD_TEXT = "The fretting or settings changed since this was made."
 
@@ -89,11 +87,7 @@ class TabSheetTab(ui.column):
                 "flat dense no-caps color=amber-10"
             )
         self._notice.set_visibility(False)
-        self._view = ScoreView(self.track.guid, part_id, tab=True).classes("w-full").style(self._height(False))
-
-    def _height(self, notice: bool) -> str:
-        used = 160 + (NOTICE_HEIGHT_PX if notice else 0) + (PICKER_HEIGHT_PX if self._picker.select.visible else 0)
-        return f"height: calc(100vh - {used}px)"
+        self._view = ScoreView(self.track.guid, part_id, tab=True).classes("w-full")
 
     def _set_notice(self, text: str | None, again: bool) -> None:
         """Show (with this text, with / without "Generate again") or hide the notice; the tab gives it room."""
@@ -102,7 +96,7 @@ class TabSheetTab(ui.column):
         self._notice.set_visibility(text is not None)
         self._notice_text.set_text(text or "")
         self._again_button.set_visibility(again)
-        self._view.style(self._height(text is not None))
+        self._view.fit()
 
     async def _generate_again(self) -> None:
         """Generate the shown part's tab again with the settings it was last generated with (no dialog)."""

@@ -10,6 +10,7 @@ const TAB_RESTS_ELEMENT = 12;
 // when following the cursor, keep this much (px) above the playing system in view: also keeps the title
 // visible when alphaTab scrolls to bar 1 after drawing
 const SCROLL_ABOVE = 150;
+const MIN_HEIGHT = 300; // px: smaller windows scroll the page instead
 
 let alphaTabLoading = null; // one module load shared by every score view
 function loadAlphaTab() {
@@ -69,7 +70,7 @@ function formatTime(ms) {
 
 export default {
   template: `
-    <div style="display: flex; flex-direction: column; width: 100%; height: 100%; gap: 8px">
+    <div style="display: flex; flex-direction: column; width: 100%; height: calc(100vh - 220px); gap: 8px">
       <div class="row items-center q-gutter-x-md" style="flex: none; row-gap: 4px">
         <div class="row items-center no-wrap">
           <q-btn flat round dense :icon="playing ? 'pause' : 'play_arrow'" :disable="!ready" @click="playPause">
@@ -129,7 +130,8 @@ export default {
         Click a note to play from there; drag across notes to select bars (for Loop).
       </div>
       <div style="position: relative; flex: 1; min-height: 0">
-        <div ref="scroll" style="position: absolute; inset: 0; overflow: auto; background: white">
+        <div ref="scroll"
+             style="position: absolute; inset: 0; overflow: auto; scrollbar-gutter: stable; background: white">
           <div ref="score"></div>
         </div>
         <div v-if="status" class="text-grey-7"
@@ -174,6 +176,9 @@ export default {
     url() { this.load(); },
   },
   async mounted() {
+    this.onResize = () => this.fit();
+    window.addEventListener("resize", this.onResize);
+    this.fit();
     let at;
     try {
       at = await loadAlphaTab();
@@ -221,10 +226,29 @@ export default {
   },
   unmounted() {
     this.destroyed = true;
+    window.removeEventListener("resize", this.onResize);
+    cancelAnimationFrame(this.fitFrame);
     this.endPrint();
     if (this.api) this.api.destroy();
   },
   methods: {
+    // Height: from where it starts down to the window's bottom (less what the page puts below it), so only
+    // the score scrolls, not the page. Waits until it is shown (a hidden tab has no position yet).
+    fit(tries = 0) {
+      cancelAnimationFrame(this.fitFrame);
+      this.fitFrame = requestAnimationFrame(() => {
+        const el = this.$el;
+        if (this.destroyed || !el) return;
+        if (!el.getClientRects().length) { // not shown (hidden tab); offsetParent can't tell in a fixed layout
+          if (tries < 60) this.fit(tries + 1);
+          return;
+        }
+        const top = el.getBoundingClientRect().top + window.scrollY;
+        el.style.height = Math.max(MIN_HEIGHT, window.innerHeight - top) + "px";
+        const below = document.documentElement.scrollHeight - window.innerHeight; // padding under it
+        if (below > 0) el.style.height = Math.max(MIN_HEIGHT, el.offsetHeight - below) + "px";
+      });
+    },
     layoutMode() {
       const modes = this.at.LayoutMode;
       return this.layout === "horizontal" ? modes.Horizontal : modes.Page;

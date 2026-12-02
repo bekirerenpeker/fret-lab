@@ -13,9 +13,6 @@ from gui import state
 from gui.pages.track.components.part_picker import PartPicker
 from gui.pages.track.components.sheet_music_tab.score_view import ScoreView
 
-NOTICE_HEIGHT_PX = 40  # the out-of-date notice + the gap under it
-PICKER_HEIGHT_PX = 48  # the Part dropdown, when shown
-
 
 class SheetMusicTab(ui.column):
     """The generated score (sheet_music.musicxml) of one part shown and played with alphaTab (its toolbar above
@@ -74,15 +71,11 @@ class SheetMusicTab(ui.column):
         self._shown = shown
         self._set_notice(sheet_music_out_of_date(project_folder, track_id, part.id))
 
-    def _height(self, notice: bool) -> str:
-        used = 160 + (NOTICE_HEIGHT_PX if notice else 0) + (PICKER_HEIGHT_PX if self._picker.select.visible else 0)
-        return f"height: calc(100vh - {used}px)"
-
     def _set_notice(self, on: bool) -> None:
-        """Show / hide the out-of-date notice; the score gives it room."""
+        """Show / hide the out-of-date notice; the score gives it room (fills the window below it)."""
         assert self._notice is not None and self._view is not None
         self._notice.set_visibility(on)
-        self._view.style(self._height(on))
+        self._view.fit()
 
     def _show_message(self, which: str, for_part: str = "") -> None:
         if self._message == which + for_part:
@@ -119,7 +112,7 @@ class SheetMusicTab(ui.column):
                 "flat dense no-caps color=amber-10"
             )
         self._notice.set_visibility(False)
-        self._view = ScoreView(self.track.guid, part_id).classes("w-full").style(self._height(False))
+        self._view = ScoreView(self.track.guid, part_id).classes("w-full")
 
     async def _generate_again(self) -> None:
         """Generate the shown part's score again with the settings it was last generated with (no dialog)."""

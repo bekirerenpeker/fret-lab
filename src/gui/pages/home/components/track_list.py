@@ -1,6 +1,12 @@
 from nicegui import ui
 
-from core.actions.track import delete_track, get_tracks_in_project, save_track_metadata
+from core.actions.track import (
+    delete_track,
+    get_tracks_in_project,
+    load_track_metadata,
+    save_track_metadata,
+    set_track_order,
+)
 from core.models.track import Track
 from gui import jobs, state
 from gui.shared.confirm_dialog import confirm_delete
@@ -15,6 +21,7 @@ async def _rename(track: Track) -> None:
             ui.button("Apply", on_click=lambda: dialog.submit(name.value))
     new_name = await dialog  # None if cancelled or clicked outside
     if new_name and new_name.strip() and state.project_folder:
+        track = load_track_metadata(state.project_folder, track.guid)  # as saved now (its order may have changed)
         track.name = new_name.strip()
         save_track_metadata(state.project_folder, track)
         track_list.refresh()
@@ -58,12 +65,37 @@ def _job_status(track: Track) -> None:
             ui.tooltip(job.error or "")
 
 
+_dragged: str | None = None  # id of the track card being dragged
+
+
+def _drag_start(track_id: str) -> None:
+    global _dragged
+    _dragged = track_id
+
+
+def _drop(target_id: str) -> None:
+    """The dragged track takes the place of the one it was dropped on (the others move up / down)."""
+    global _dragged
+    dragged, _dragged = _dragged, None
+    if state.project_folder is None or dragged is None or dragged == target_id:
+        return
+    ids = [t.guid for t in get_tracks_in_project(state.project_folder)]
+    if dragged not in ids or target_id not in ids:
+        return
+    place = ids.index(target_id)
+    ids.remove(dragged)
+    ids.insert(place, dragged)
+    set_track_order(state.project_folder, ids)
+    track_list.refresh()
+
+
 @ui.refreshable
 def track_card(track: Track) -> None:
     with (
-        ui.card().props("bordered").classes("p-4 w-full"),
+        ui.card().props("bordered draggable").classes("p-4 w-full") as card,
         ui.row().classes("w-full items-center"),
     ):
+        ui.icon("drag_indicator", size="sm").classes("text-grey-6 cursor-move").tooltip("Drag to reorder")
         ui.label(track.name).classes("text-lg font-bold")
         _job_status(track)
         ui.space()
@@ -77,6 +109,9 @@ def track_card(track: Track) -> None:
             delete_button.disable()
         open_button = ui.button(icon="arrow_forward").props("flat round dense")
         open_button.on_click(lambda: _open(track, open_button))
+    card.on("dragstart", lambda: _drag_start(track.guid))
+    card.on("dragover.prevent", js_handler="() => {}")  # lets it be dropped on (no round trip per move)
+    card.on("drop", lambda: _drop(track.guid))
 
 
 @ui.refreshable
@@ -84,6 +119,6 @@ def track_list() -> None:
     if state.project_folder is None:
         ui.label("No project open")
         return
-    with ui.row().classes("gap-4 w-full"):
+    with ui.column().classes("gap-4 w-full"):
         for track in get_tracks_in_project(state.project_folder):
             track_card(track)

@@ -9,7 +9,13 @@ import orjson
 import soundfile as sf
 
 from core.actions.region import clip_regions
-from core.actions.track import get_track_audio_file, get_track_folder, load_track_metadata, save_track_metadata
+from core.actions.track import (
+    get_track_audio_file,
+    get_track_folder,
+    load_track_metadata,
+    next_track_order,
+    save_track_metadata,
+)
 from core.constants import (
     PROCESSING_SAMPLE_RATE,
     TRACK_AUDIO_FILENAME,
@@ -96,6 +102,7 @@ def _write_result_track(
                 channels=samples.shape[1],
                 duration_sec=len(samples) / item.sample_rate,
             ),
+            order=next_track_order(project_folder),
         )
         save_track_metadata(project_folder, track)
     except Exception:

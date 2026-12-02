@@ -22,6 +22,7 @@ class Track:
     created_at: str
     source: TrackSource
     audio: TrackAudio
+    order: int | None = None  # place in the project's track list (home screen); None: older tracks, by creation
 
     @classmethod
     def from_dict(cls, d: dict) -> "Track":

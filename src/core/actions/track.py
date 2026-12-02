@@ -31,7 +31,8 @@ def _track_folder(projectFolder: str, trackId: str) -> Path:
 
 
 def get_tracks_in_project(projectFolder: str) -> list[Track]:
-    """Every folder in <projectFolder>/tracks that has a track.json, oldest first."""
+    """Every folder in <projectFolder>/tracks that has a track.json, in the list's order (Track.order; tracks
+    without one after those, oldest first)."""
     tracksFolder = _tracks_folder(projectFolder)
     if not tracksFolder.is_dir():
         return []
@@ -40,8 +41,27 @@ def get_tracks_in_project(projectFolder: str) -> list[Track]:
         for sub in tracksFolder.iterdir()
         if sub.is_dir() and (sub / TRACK_METADATA_FILENAME).exists()
     ]
-    tracks.sort(key=lambda t: t.created_at)
+    tracks.sort(key=lambda t: (t.order is None, t.order or 0, t.created_at))
     return tracks
+
+
+def set_track_order(projectFolder: str, trackIds: list[str]) -> None:
+    """Number the tracks 0, 1, ... in this order (ids not given keep their place after them); only the
+    track.json files whose number changes are written."""
+    tracks = {t.guid: t for t in get_tracks_in_project(projectFolder)}
+    ordered = [tracks[i] for i in trackIds if i in tracks]
+    ordered += [t for t in tracks.values() if t.guid not in trackIds]
+    for index, track in enumerate(ordered):
+        if track.order != index:
+            track.order = index
+            save_track_metadata(projectFolder, track)
+
+
+def next_track_order(projectFolder: str) -> int:
+    """The order for a new track: at the end of the list (older tracks get their numbers first)."""
+    tracks = get_tracks_in_project(projectFolder)
+    set_track_order(projectFolder, [t.guid for t in tracks])
+    return len(tracks)
 
 
 def track_exists(projectFolder: str, trackId: str) -> bool:
@@ -89,6 +109,7 @@ def delete_track(projectFolder: str, trackId: str) -> None:
     ):
         raise ValueError(f"Not a track folder: {trackFolder}")
     shutil.rmtree(trackFolder)
+    set_track_order(projectFolder, [t.guid for t in get_tracks_in_project(projectFolder)])  # close the gap
 
 
 def create_track_from_file(projectFolder: str, mediaFile: str, name: str) -> Track:
@@ -173,6 +194,7 @@ def _create_track(
             channels=info.channels,
             duration_sec=info.duration,
         ),
+        order=next_track_order(projectFolder),
     )
     save_track_metadata(projectFolder, track)
     return track

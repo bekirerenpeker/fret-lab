@@ -15,7 +15,7 @@ KEYS = [AUTO, *(f"{k} major" for k in MAJOR_KEYS), *(f"{k} minor" for k in MINOR
 BASS_SPLITS = {AUTO: None, "C3": 48, "D3": 50, "E3": 52, "F3": 53, "G3": 55, "A3": 57, "B3": 59, "C4": 60}
 AUTO_BASS_SPLIT = {"Guitar": 55, "Piano": 60}  # Auto: G3 on the guitar staff, middle C on the piano
 
-VOICES = ["Two", "One"]
+VOICES = ["One", "Two"]
 STAFFS = ["Guitar", "Piano"]
 FREE_TIME_ROUNDINGS = {"Sixteenths": Fraction(1, 4), "Thirty-seconds": Fraction(1, 8)}  # -> step in quarter notes
 
@@ -65,7 +65,7 @@ class SheetMusicSettings:
         ),
     )
     voices: str = field(
-        default="Two",
+        default="One",
         metadata=ui(
             "Voices",
             choices=VOICES,

@@ -5,7 +5,7 @@ import numpy as np
 import orjson
 
 from core.actions.parts import part_folder, part_hash
-from core.actions.quantize import load_part, region_quantize_settings
+from core.actions.quantize import load_part, refresh_quantized, region_quantize_settings
 from core.actions.region import get_regions
 from core.actions.rhythm import load_rhythm
 from core.actions.track import get_track_folder, load_track_metadata
@@ -93,6 +93,7 @@ def generate_sheet_music(project_folder: str, track_id: str, settings: SheetMusi
 
     from core.sheet_music.notation import build_score
 
+    refresh_quantized(project_folder, track_id)
     quantized = load_part(project_folder, track_id, part_id)
     rhythm = load_rhythm(project_folder, track_id)
     if quantized is None or rhythm is None:

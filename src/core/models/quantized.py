@@ -49,6 +49,7 @@ class QuantizedPart:
 class Quantized:
     bars: list[QuantizedBar] = field(default_factory=list)  # shared by every part (so the parts line up)
     parts: list[QuantizedPart] = field(default_factory=list)  # in the splitter's order; at least one
+    fingerprint: str = ""  # of the inputs (notes, rhythm, settings), to tell when it is out of date
 
 
 def part_view(quantized: Quantized, part_id: str) -> PartNotes | None:

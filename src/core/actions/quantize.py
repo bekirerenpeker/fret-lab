@@ -3,11 +3,18 @@ from pathlib import Path
 
 import orjson
 
-from core.actions.notes import load_notes
+from core.actions.notes import get_notes_folder, load_notes, update_notes
 from core.actions.region import get_regions
 from core.actions.rhythm import load_rhythm
 from core.actions.track import get_track_audio_file, get_track_folder, load_track_metadata
-from core.constants import TRACK_QUANTIZE_PARTS_FILENAME, TRACK_QUANTIZE_STROKES_FILENAME, TRACK_QUANTIZED_FILENAME
+from core.constants import (
+    NOTES_MERGED_FILENAME,
+    TRACK_QUANTIZE_PARTS_FILENAME,
+    TRACK_QUANTIZE_STROKES_FILENAME,
+    TRACK_QUANTIZED_FILENAME,
+    TRACK_RHYTHM_FILENAME,
+)
+from core.fingerprint import fingerprint
 from core.models.quantized import ALL_PART, PartNotes, Quantized, part_view
 from core.models.region import Region
 from core.models.rhythm import Rhythm
@@ -70,6 +77,7 @@ def update_quantized(project_folder: str, track_id: str) -> Quantized | None:
     if notes is None or rhythm is None:
         file.unlink(missing_ok=True)
         return None
+    stamp = _inputs_fingerprint(project_folder, track_id)  # of the inputs as read here
     regions = get_regions(load_track_metadata(project_folder, track_id), project_folder)
     settings = {region.guid: region_quantize_settings(region) for region in regions}
     placed = quantize(notes, rhythm, settings)
@@ -78,7 +86,7 @@ def update_quantized(project_folder: str, track_id: str) -> Quantized | None:
     parts = splitter.split(placed, rhythm, class_from_dict(splitter.settings, setup.settings))
     for part in parts:
         part.enabled = part.id not in setup.off
-    quantized = Quantized(placed.bars, parts)
+    quantized = Quantized(placed.bars, parts, stamp)
     if setup.strokes != STROKES_OFF:
         grid = BeatGrid(rhythm)
         slopes = _strum_slopes(project_folder, track_id, quantized, grid) if setup.strokes == STROKES_AUDIO else {}
@@ -89,6 +97,38 @@ def update_quantized(project_folder: str, track_id: str) -> Quantized | None:
     return quantized
 
 
+def _audio_stamp(project_folder: str, track_id: str) -> str:
+    stat = get_track_audio_file(project_folder, load_track_metadata(project_folder, track_id)).stat()
+    return f"{stat.st_mtime_ns}:{stat.st_size}"
+
+
+def _inputs_fingerprint(project_folder: str, track_id: str) -> str:
+    """What the quantized notes are made from: the notes, the rhythm, every region's quantize settings, the
+    split into parts (and stroke directions) and, for stroke directions from the audio, the audio."""
+    folder = get_track_folder(project_folder, track_id)
+    regions = get_regions(load_track_metadata(project_folder, track_id), project_folder)
+    setup = load_parts_setup(project_folder, track_id)
+    return fingerprint(
+        [get_notes_folder(project_folder, track_id) / NOTES_MERGED_FILENAME, folder / TRACK_RHYTHM_FILENAME],
+        {
+            "regions": {r.guid: dict_from_class(region_quantize_settings(r)) for r in regions},
+            "parts": dict_from_class(setup),
+            "audio": _audio_stamp(project_folder, track_id) if setup.strokes == STROKES_AUDIO else "",
+        },
+    )
+
+
+def refresh_quantized(project_folder: str, track_id: str) -> None:
+    """Bring the notes and the quantized notes up to date: the notes (regions changed since), then quantize
+    again only if anything it is made from changed since quantized.json was saved. Every later step (sheet
+    music, fretting, tab) runs this first, so they never work on (or compare against) old quantized notes."""
+    update_notes(project_folder, track_id)
+    file = _quantized_file(project_folder, track_id)
+    stored = orjson.loads(file.read_bytes()).get("fingerprint") if file.is_file() else None
+    if stored != _inputs_fingerprint(project_folder, track_id):
+        update_quantized(project_folder, track_id)
+
+
 def _strum_slopes(project_folder: str, track_id: str, quantized: Quantized, grid: BeatGrid) -> dict[str, float | None]:
     """Every strum measured in the track's audio (measure_slope). Kept in quantize_strokes.json, so only strums
     not measured before are (the audio is only read for those); thrown away when the audio changes."""
@@ -96,8 +136,7 @@ def _strum_slopes(project_folder: str, track_id: str, quantized: Quantized, grid
 
     file = get_track_folder(project_folder, track_id) / TRACK_QUANTIZE_STROKES_FILENAME
     audio_file = get_track_audio_file(project_folder, load_track_metadata(project_folder, track_id))
-    stat = audio_file.stat()
-    audio_stamp = f"{stat.st_mtime_ns}:{stat.st_size}"
+    audio_stamp = _audio_stamp(project_folder, track_id)
     cache = orjson.loads(file.read_bytes()) if file.is_file() else {}
     slopes: dict[str, float | None] = cache.get("slopes", {}) if cache.get("audio") == audio_stamp else {}
     wanted = {}

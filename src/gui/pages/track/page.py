@@ -1,5 +1,6 @@
-from nicegui import ui
+from nicegui import run, ui
 
+from core.actions.quantize import refresh_quantized
 from core.actions.track import load_track_metadata, track_exists
 from core.models.track import Track
 from gui import state
@@ -13,8 +14,21 @@ from gui.pages.track.components.tab_sheet_tab.tab_sheet_tab import TabSheetTab
 from gui.pages.track.components.track_header import track_header
 
 
+async def _refresh_quantized(track: Track) -> None:
+    """The notes / quantized notes brought up to date (in the background) before a later step's tab checks
+    what is out of date against them."""
+    if state.project_folder is None:
+        return
+    try:
+        await run.io_bound(refresh_quantized, state.project_folder, track.guid)
+    except Exception as e:
+        ui.notify(f"Could not bring the quantized notes up to date: {e}", type="negative", multi_line=True)
+
+
 def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab, QuantizedTab, SheetMusicTab, FrettingTab, TabSheetTab]:
     async def tab_changed(e) -> None:
+        if e.value in ("Sheet Music", "Fretting", "Tab"):
+            await _refresh_quantized(track)
         if e.value == "Notes":
             await notes_tab.show()  # built on first open; brings the notes up to date every time
         elif e.value == "Rhythm":

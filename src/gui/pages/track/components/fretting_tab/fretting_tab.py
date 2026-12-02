@@ -146,7 +146,7 @@ class FrettingTab(ui.column):
                 else:
                     ui.label(f'No fretting{for_part} yet: use "Calculate fretting…" in the track menu (top right).')
             if which == "quantized":
-                ui.label("Calculate the notes and the rhythm (track menu), then open the Quantized tab.").classes(
+                ui.label("Calculate the notes and the rhythm first (track menu).").classes(
                     "text-sm"
                 )
 

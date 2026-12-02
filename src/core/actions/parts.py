@@ -13,7 +13,7 @@ from pathlib import Path
 
 import orjson
 
-from core.actions.quantize import load_part, load_quantized
+from core.actions.quantize import load_part, load_quantized, refresh_quantized
 from core.actions.track import get_track_folder
 from core.constants import (
     TRACK_FRETTING_FILENAME,
@@ -88,7 +88,9 @@ def remove_gone_parts(project_folder: str, track_id: str) -> None:
 
 def for_enabled_parts(project_folder: str, track_id: str, action: Callable[[str], object]) -> tuple[int, list[str]]:
     """Run action(part_id) for every enabled part, one after the other; one failing doesn't stop the others.
-    Returns (how many worked, the errors as "<part name>: <error>"). Removes results of parts gone first."""
+    Returns (how many worked, the errors as "<part name>: <error>"). Brings the quantized notes up to date and
+    removes results of parts gone first."""
+    refresh_quantized(project_folder, track_id)
     remove_gone_parts(project_folder, track_id)
     parts = enabled_parts(project_folder, track_id)
     if not parts:

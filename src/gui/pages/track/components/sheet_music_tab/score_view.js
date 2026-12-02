@@ -4,6 +4,9 @@
 // build: its web worker renders, its audio worklet plays), so it works offline.
 const ALPHATAB_BASE = "/alphatab/";
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+// alphaTab's NotationElement.GuitarTabRests (rests on the tab staff), by number: this build's exported
+// NotationElement doesn't have it (undefined, which breaks the settings sent to the render worker)
+const TAB_RESTS_ELEMENT = 12;
 // when following the cursor, keep this much (px) above the playing system in view: also keeps the title
 // visible when alphaTab scrolls to bar 1 after drawing
 const SCROLL_ABOVE = 150;
@@ -109,6 +112,10 @@ export default {
           <q-tooltip>Tab + notation: the notes on a staff above the tab. Tab only: the tab with the rhythm
             (stems and beams) under the fret numbers. Export PDF saves what is shown.</q-tooltip>
         </q-btn-toggle>
+        <q-toggle v-if="tab" v-model="rests" label="Rests" dense @update:model-value="applyView">
+          <q-tooltip>Rest symbols on the tab staff (they can sit on top of the fret numbers).
+            Export PDF saves what is shown.</q-tooltip>
+        </q-toggle>
         <q-select v-model="zoom" :options="zoomOptions" emit-value map-options dense options-dense
                   label="Zoom" style="width: 90px" @update:model-value="applyView" />
         <q-btn-toggle v-model="layout" dense no-caps unelevated toggle-color="primary" @update:model-value="applyView"
@@ -153,6 +160,7 @@ export default {
       zoomOptions: ZOOMS.map((z) => ({ label: Math.round(z * 100) + "%", value: z })),
       layout: "page",
       staves: "both", // tabs only: "both" (Tab + notation) / "tab" (Tab only)
+      rests: true, // tabs only: rest symbols on the tab staff
       hasScore: false, // a score is loaded (Export PDF can run)
       printing: false, // the print copy is being drawn / the print dialog is open
     };
@@ -186,7 +194,7 @@ export default {
         staveProfile: this.staveProfile(),
         scale: this.zoom,
       },
-      notation: { rhythmMode: this.rhythmMode() },
+      notation: { rhythmMode: this.rhythmMode(), elements: this.restElements() },
       player: {
         playerMode: at.PlayerMode.EnabledSynthesizer, // plays the notes as written
         soundFont: ALPHATAB_BASE + "soundfont/sonivox.sf2",
@@ -232,6 +240,14 @@ export default {
       const modes = this.at.TabRhythmMode;
       return this.tab && this.staves === "tab" ? modes.ShowWithBeams : modes.Hidden;
     },
+    // rest symbols on the tab staff (alphaTab's GuitarTabRests element), for the settings given when created
+    restElements() {
+      return { [TAB_RESTS_ELEMENT]: !this.tab || this.rests };
+    },
+    // ... the same on a running view; call updateSettings() after
+    applyRests(api) {
+      api.settings.notation.elements.set(TAB_RESTS_ELEMENT, !this.tab || this.rests);
+    },
     load() {
       if (!this.api || !this.url) return;
       this.hasScore = false;
@@ -248,6 +264,7 @@ export default {
       this.api.settings.display.layoutMode = this.layoutMode();
       this.api.settings.display.staveProfile = this.staveProfile();
       this.api.settings.notation.rhythmMode = this.rhythmMode();
+      this.applyRests(this.api);
       this.api.updateSettings();
       this.api.render();
     },
@@ -285,7 +302,7 @@ export default {
           scale: 0.8,
           stretchForce: 0.8,
         },
-        notation: { rhythmMode: this.rhythmMode() },
+        notation: { rhythmMode: this.rhythmMode(), elements: this.restElements() }, // rests as the screen shows
         player: { playerMode: at.PlayerMode.Disabled, enableCursor: false },
       });
       this.printJob = { box, api: printApi, title: document.title };

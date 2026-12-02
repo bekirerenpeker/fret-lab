@@ -1,14 +1,14 @@
 from dataclasses import dataclass, field
 
 from core.processing.models import ui
-from core.sheet_music.settings import AUTO, KEYS, SheetMusicSettings
+from core.sheet_music.settings import AUTO, KEYS, VOICES, SheetMusicSettings
 
 
 @dataclass
 class TabSettings:
     """How the fretting is written as a tab ("Generate tab…"). The field defaults are the defaults. The
-    rest (voices, bass split, beat unit, free-time rounding) comes from the notation settings the fretting
-    was calculated with."""
+    rest (bass split, beat unit, free-time rounding) comes from the notation settings the fretting was
+    calculated with."""
 
     title: str = field(
         default="",
@@ -35,6 +35,18 @@ class TabSettings:
             help=(
                 "The tempo marking, in beats per minute, which is also the speed the tab plays at. "
                 "0 = the rhythm's typical (median) tempo."
+            ),
+        ),
+    )
+    voices: str = field(
+        default="One",
+        metadata=ui(
+            "Voices",
+            choices=VOICES,
+            help=(
+                "One: all notes in one voice, notes played together as chords (the clearest tab). Two: bass "
+                "notes as their own voice (stems down, drawn grey in the tab) under the melody; their rests "
+                "can cover fret numbers (the Rests switch above the tab hides them)."
             ),
         ),
     )

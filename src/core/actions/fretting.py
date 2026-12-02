@@ -7,7 +7,7 @@ from pathlib import Path
 import orjson
 
 from core.actions.parts import part_folder, part_hash
-from core.actions.quantize import load_part, region_quantize_settings
+from core.actions.quantize import load_part, refresh_quantized, region_quantize_settings
 from core.actions.region import get_regions
 from core.actions.rhythm import load_rhythm
 from core.actions.sheet_music import load_sheet_music_settings
@@ -22,6 +22,10 @@ from core.models.rhythm import Rhythm
 from core.quantize.grid import BeatGrid
 from core.serialize import class_from_dict, dict_from_class
 from core.sheet_music.notation import VOICE_BASS, ScoreNote, bar_starts, score_notes
+
+
+# the sheet music settings that change the notes the fretting works on (score_notes: voices, timing)
+NOTE_SETTINGS = ("voices", "bass_split", "staff", "beat_unit", "free_time_rounding")
 
 
 def fretting_file(project_folder: str, track_id: str, part_id: str) -> Path:
@@ -57,7 +61,11 @@ def _inputs_fingerprint(project_folder: str, track_id: str, part_id: str, setup:
         {
             "part": part_hash(project_folder, track_id, part_id),
             "setup": dict_from_class(setup),
-            "notation": dict_from_class(load_sheet_music_settings(project_folder, track_id, part_id)),
+            "notation": {  # only the settings that change which notes it frets (not title, key, tempo)
+                name: value
+                for name, value in dict_from_class(load_sheet_music_settings(project_folder, track_id, part_id)).items()
+                if name in NOTE_SETTINGS
+            },
             "free_regions": sorted(r.guid for r in regions if region_quantize_settings(r).free_time),
             "preferences": {r.guid: dict_from_class(region_fretting_preferences(r)) for r in regions},
         },
@@ -110,6 +118,7 @@ def _fit(notes: list[ScoreNote], setup: FrettingSetup) -> tuple[list[ScoreNote],
 def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup, part_id: str) -> Fretting:
     """String + fret for every note of one part's score (the notes its sheet music writes, with the settings
     it was last generated with), saved to its fretting.json. Raises ValueError without quantized notes / on a bad setup."""
+    refresh_quantized(project_folder, track_id)
     quantized = load_part(project_folder, track_id, part_id)
     rhythm = load_rhythm(project_folder, track_id)
     if quantized is None or rhythm is None or not quantized.bars:

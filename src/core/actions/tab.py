@@ -6,7 +6,7 @@ import orjson
 
 from core.actions.fretting import fretting_file, load_fretting
 from core.actions.parts import part_folder
-from core.actions.quantize import load_part
+from core.actions.quantize import load_part, refresh_quantized
 from core.actions.rhythm import load_rhythm
 from core.actions.sheet_music import _free_regions, load_sheet_music_settings, median_tempo
 from core.actions.track import get_track_folder, load_track_metadata
@@ -74,6 +74,7 @@ def generate_tab(project_folder: str, track_id: str, settings: TabSettings, part
     from core.sheet_music.notation import build_score
     from core.tab.musicxml import finish_tab_xml
 
+    refresh_quantized(project_folder, track_id)
     fretting = load_fretting(project_folder, track_id, part_id)
     if fretting is None:
         raise ValueError("The track has no fretting yet")
@@ -83,7 +84,7 @@ def generate_tab(project_folder: str, track_id: str, settings: TabSettings, part
         raise ValueError("The track has no quantized notes yet")
     stamp = _inputs_fingerprint(project_folder, track_id, part_id, settings)  # of the inputs as read here
     notation = class_from_dict(SheetMusicSettings, fretting.notation)  # the notes the fretting is of
-    notation = replace(notation, title=settings.title, key=settings.key, tempo=settings.tempo)
+    notation = replace(notation, title=settings.title, key=settings.key, tempo=settings.tempo, voices=settings.voices)
     score = build_score(
         quantized,
         notation,

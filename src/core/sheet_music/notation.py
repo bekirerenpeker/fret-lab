@@ -6,7 +6,7 @@ notes (music21's quarterLength): one beat = settings.beat_ql() quarter notes.
 """
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from music21 import (
@@ -79,21 +79,28 @@ def build_score(
     """The score of the quantized notes. bpm: the rhythm's tempo (used when settings.tempo is 0);
     free_regions: guids of the regions in free time (their notes are rounded, see 4.3 of the plan).
 
-    With a fretting it is a tab: one staff (the piano staff isn't used), only the notes that were fretted
-    (the left-out ones dropped), each with its string and fret (see TAB_MARK); guitar or bass by the number
-    of strings."""
+    With a fretting it is a tab: one staff (the piano staff isn't used), written from the fretting's own notes
+    (as it placed them: transposed / moved into range, the left-out ones dropped), each with its string and
+    fret (see TAB_MARK); voices by settings.voices; guitar or bass by the number of strings."""
     if not quantized.bars:
         raise ValueError("There are no quantized bars")
     beat_ql = settings.beat_ql()
     bar_start = bar_starts(quantized)
     frets: dict[tuple[Fraction, int], tuple[int, int]] | None = None
     if fretting is not None:
-        frets = {
-            (bar_start[n.bar] + n.beat, n.pitch): (n.string, n.fret) for n in fretting.notes if n.bar in bar_start
-        }
-    notes = score_notes(quantized, settings, free_regions)
-    if frets is not None:
-        notes = [n for n in notes if (n.start, n.pitch) in frets]
+        frets = {}
+        notes = []
+        for f in fretting.notes:
+            if f.bar not in bar_start:
+                continue
+            start = bar_start[f.bar] + f.beat
+            frets[(start, f.pitch)] = (f.string, f.fret)
+            source = QuantizedNote(f.bar, f.beat, f.length, f.pitch, f.velocity, f.region, f.stroke, f.stroke_sure)
+            notes.append(ScoreNote(start, f.length, f.pitch, f.velocity, VOICE_MELODY, source))
+        notes.sort(key=lambda n: (n.start, n.pitch))
+        _set_voices(notes, replace(settings, staff="Guitar"))
+    else:
+        notes = score_notes(quantized, settings, free_regions)
 
     # ----- the key: picked or guessed, used to spell the pitches -----
     the_key = _key(settings.key, notes)
@@ -193,7 +200,12 @@ def score_notes(quantized: PartNotes, settings: SheetMusicSettings, free_regions
             continue
         placed[spot] = ScoreNote(start, length, q.pitch, q.velocity, VOICE_MELODY, q)
     notes = sorted(placed.values(), key=lambda n: (n.start, n.pitch))
+    _set_voices(notes, settings)
+    return notes
 
+
+def _set_voices(notes: list[ScoreNote], settings: SheetMusicSettings) -> None:
+    """Each note's voice (see score_notes); notes sorted by start."""
     split = settings.split_pitch()
     if settings.staff == "Piano":
         for n in notes:
@@ -206,7 +218,6 @@ def score_notes(quantized: PartNotes, settings: SheetMusicSettings, free_regions
             lowest = min(group, key=lambda n: n.pitch)
             if lowest.pitch < split:
                 lowest.voice = VOICE_BASS
-    return notes
 
 
 def _round(value: Fraction, step: Fraction) -> Fraction:

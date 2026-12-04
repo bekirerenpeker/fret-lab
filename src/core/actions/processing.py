@@ -1,6 +1,8 @@
 import copy
+import hashlib
 import shutil
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -24,8 +26,9 @@ from core.constants import (
 )
 from core.models.region import Region
 from core.models.track import Track, TrackAudio, TrackSource
-from core.processing.models import MIX_STEM, AudioItem, ChainConfig, StepProgressFn
-from core.processing.runner import CancelFn, PreviewTarget, ProgressFn, run_chain
+from core.processing.models import MIX_STEM, PER_STEM, AudioItem, ChainConfig, SlotConfig, StepProgressFn
+from core.processing.registry import SLOTS, SLOTS_BY_ID
+from core.processing.runner import CancelFn, PreviewTarget, ProgressFn, Resume, run_chain
 from core.processing.steps.clip import ClipSettings, clip_window
 from core.serialize import class_from_dict, dict_from_class
 
@@ -156,52 +159,107 @@ def process_track(
 
 PREVIEW_LENGTH_SEC = 5.0
 PREVIEW_PADDING_SEC = 3.0  # extra audio on each side while processing (models need context), cut off after
+PREVIEW_SKIPPED_SLOT = "clip"  # previews take their window from the full track
 
 
-def preview_track(
+@dataclass(frozen=True)
+class PreviewWindow:
+    """The part of the track a preview is made of: start..end is heard, read_start..read_end is processed
+    (padding on both sides, for the models' context). audio: the track's audio file (mtime:size)."""
+
+    start: float
+    end: float
+    read_start: float
+    read_end: float
+    audio: str
+
+    def crop(self, samples: np.ndarray) -> np.ndarray:
+        """A processed (padded) result cut down to the part heard."""
+        crop_from = round((self.start - self.read_start) * PROCESSING_SAMPLE_RATE)
+        return samples[crop_from : crop_from + round((self.end - self.start) * PROCESSING_SAMPLE_RATE)]
+
+
+def preview_window(project_folder: str, track_id: str, center_sec: float) -> PreviewWindow:
+    """The 5 s around center_sec (the player's playhead), shifted to stay inside the track, with its padding."""
+    audio_file = get_track_audio_file(project_folder, load_track_metadata(project_folder, track_id))
+    info = sf.info(audio_file)
+    duration = info.frames / info.samplerate
+    start = min(max(0.0, center_sec - PREVIEW_LENGTH_SEC / 2), max(0.0, duration - PREVIEW_LENGTH_SEC))
+    end = min(duration, start + PREVIEW_LENGTH_SEC)
+    stat = audio_file.stat()
+    return PreviewWindow(
+        round(start, 4),
+        round(end, 4),
+        round(max(0.0, start - PREVIEW_PADDING_SEC), 4),
+        round(min(duration, end + PREVIEW_PADDING_SEC), 4),
+        f"{stat.st_mtime_ns}:{stat.st_size}",
+    )
+
+
+PathSlot = tuple[str, str | None]  # (slot id, stem tab or None before / at separation)
+
+
+def preview_path(config: ChainConfig, slot_id: str, stem: str | None) -> list[tuple[PathSlot, SlotConfig]]:
+    """Every card a preview of this card goes through, in order, itself last, with its config (switched off
+    ones too). The clip card is left out: previews skip it."""
+    path = []
+    for slot in SLOTS:
+        if slot.id == PREVIEW_SKIPPED_SLOT:
+            pass
+        elif slot.section == PER_STEM:
+            if stem is not None:
+                path.append(((slot.id, stem), config.stems.get(stem, {}).get(slot.id, SlotConfig())))
+        else:
+            path.append(((slot.id, None), config.slots.get(slot.id, SlotConfig())))
+        if slot.id == slot_id:
+            break
+    return path
+
+
+def preview_signature(config: ChainConfig, slot_id: str, stem: str | None) -> str:
+    """A hash of the settings of this card and of every card above it on its way: changes when any of them
+    changes (so a card's settings change makes it and everything below it out of date)."""
+    path = [[slot_id_, stem_, dict_from_class(c)] for (slot_id_, stem_), c in preview_path(config, slot_id, stem)]
+    return hashlib.sha256(orjson.dumps(path, option=orjson.OPT_SORT_KEYS)).hexdigest()
+
+
+def is_running_slot(slot_id: str, slot_config: SlotConfig) -> bool:
+    """The card is switched on and has a step to run."""
+    return slot_config.enabled and SLOTS_BY_ID[slot_id].option(slot_config.choice) is not None
+
+
+def preview_run(
     project_folder: str,
     track_id: str,
     config: ChainConfig,
     target: PreviewTarget,
-    center_sec: float,
-    out_folder: Path,
-) -> list[tuple[list[str], Path]]:
-    """Run the chain up to `target` on 5 s around center_sec; write the outputs as WAVs.
-
-    out_folder is emptied first. Returns (labels, wav file) per output.
-    The clip step is skipped: center_sec is a time in the full track (the player's playhead).
-    """
+    window: PreviewWindow,
+    resume: Resume | None = None,
+) -> list[tuple[PathSlot, list[AudioItem]]]:
+    """Run the chain up to target on the window's (padded) audio, or from resume (a result kept from before,
+    of a card on the way). Returns every card's result made on the way, the target's last (still padded:
+    PreviewWindow.crop for the part heard). The clip card is skipped: the window is in the full track."""
     config = copy.deepcopy(config)
-    if "clip" in config.slots:
-        config.slots["clip"].enabled = False
-    parent = load_track_metadata(project_folder, track_id)
-    audio_file = get_track_audio_file(project_folder, parent)
-    info = sf.info(audio_file)
-    duration = info.frames / info.samplerate
-
-    # the 5 s window, shifted to stay inside the track; then the padded part to process
-    start = min(max(0.0, center_sec - PREVIEW_LENGTH_SEC / 2), max(0.0, duration - PREVIEW_LENGTH_SEC))
-    end = min(duration, start + PREVIEW_LENGTH_SEC)
-    read_start = max(0.0, start - PREVIEW_PADDING_SEC)
-    read_end = min(duration, end + PREVIEW_PADDING_SEC)
-    samples, sample_rate = sf.read(
-        audio_file,
-        dtype="float32",
-        always_2d=True,
-        start=round(read_start * info.samplerate),
-        stop=round(read_end * info.samplerate),
+    if PREVIEW_SKIPPED_SLOT in config.slots:
+        config.slots[PREVIEW_SKIPPED_SLOT].enabled = False
+    samples, sample_rate = None, PROCESSING_SAMPLE_RATE
+    if resume is None:
+        audio_file = get_track_audio_file(project_folder, load_track_metadata(project_folder, track_id))
+        info = sf.info(audio_file)
+        samples, sample_rate = sf.read(
+            audio_file,
+            dtype="float32",
+            always_2d=True,
+            start=round(window.read_start * info.samplerate),
+            stop=round(window.read_end * info.samplerate),
+        )
+    made: list[tuple[PathSlot, list[AudioItem]]] = []
+    run_chain(
+        samples,
+        sample_rate,
+        config,
+        target=target,
+        resume=resume,
+        on_slot_done=lambda slot_id, stem, items: made.append(((slot_id, stem), items)),
     )
-
-    groups = run_chain(samples, sample_rate, config, target=target)
-
-    crop_from = round((start - read_start) * PROCESSING_SAMPLE_RATE)
-    crop_to = crop_from + round((end - start) * PROCESSING_SAMPLE_RATE)
-    shutil.rmtree(out_folder, ignore_errors=True)
-    out_folder.mkdir(parents=True)
-    results = []
-    for items in groups.values():
-        for item in items:
-            wav = out_folder / f"{len(results)}.wav"
-            sf.write(wav, item.samples[crop_from:crop_to], item.sample_rate, subtype="FLOAT")
-            results.append((item.labels, wav))
-    return results
+    return made

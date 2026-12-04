@@ -47,15 +47,27 @@ class PreviewContext:
     player: PreviewPlayer
 
 
+_rows: list["PreviewRow"] = []  # every preview row on the page, to refresh them together
+
+
+def refresh_preview_rows() -> None:
+    """Show every card's preview again (after a preview was calculated or a card's settings changed: which
+    are out of date)."""
+    _rows[:] = [row for row in _rows if not row.is_deleted]
+    for row in _rows:
+        row._outputs.refresh()
+
+
 class PreviewRow(ui.row):
-    """Calculate preview button + one play button per output (tooltip: its labels)."""
+    """Calculate preview button + one play button per output (tooltip: its labels). Out-of-date previews
+    are faded and marked, still playable."""
 
     def __init__(self, slot_id: str, context: PreviewContext, enabled: bool) -> None:
         super().__init__()
         self.classes("w-full items-center gap-1")
         self.slot_id = slot_id
         self.context = context
-        self.key = (context.track_id, slot_id, context.stem)
+        _rows.append(self)
         with self:
             self.button = ui.button("Calculate preview", icon="hearing", on_click=self._calculate).props(
                 "flat dense no-caps"
@@ -80,11 +92,20 @@ class PreviewRow(ui.row):
             ui.notify(f"Preview failed: {e}", type="negative", multi_line=True)
         finally:
             self.button.props(remove="loading")
-        self._outputs.refresh()
+        refresh_preview_rows()  # the cards it went through got theirs too; other times are out of date now
 
     @ui.refreshable_method
     def _outputs(self) -> None:
-        for labels, url in previews.results.get(self.key, []):
+        context = self.context
+        outputs, stale = previews.preview_state(context.track_id, context.config, self.slot_id, context.stem)
+        for labels, url in outputs:
             button = ui.button(icon="play_arrow").props("flat round dense")
-            button.on_click(lambda button=button, url=url: self.context.player.toggle(button, url))
-            button.tooltip(labels)
+            button.on_click(lambda button=button, url=url: context.player.toggle(button, url))
+            button.tooltip(labels + (" (out of date)" if stale else ""))
+            if stale:
+                button.classes("opacity-50")
+        if outputs and stale:
+            ui.badge("stale", color="grey-6").props("outline").tooltip(
+                "Out of date: this card's settings, a card's above it or the preview time changed since. "
+                "Still playable; calculate again for the current settings."
+            )

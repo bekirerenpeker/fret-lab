@@ -8,7 +8,7 @@ from core.models.track import Track
 from core.processing.models import BEFORE, SEPARATION, ChainConfig, SlotConfig
 from core.processing.registry import SLOTS
 from gui import jobs, state
-from gui.pages.process.components.preview_row import PreviewContext, PreviewPlayer
+from gui.pages.process.components.preview_row import PreviewContext, PreviewPlayer, refresh_preview_rows
 from gui.pages.process.components.process_header import process_header
 from gui.pages.process.components.run_bar import run_bar
 from gui.pages.process.components.running_view import result_view, running_view
@@ -38,6 +38,7 @@ def _chain_cards(
 ) -> None:
     def save() -> None:
         save_chain(project_folder, track_id, config)
+        refresh_preview_rows()  # previews of this card and the ones below it may be out of date now
 
     def separation_changed() -> None:
         save()

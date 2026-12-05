@@ -4,6 +4,7 @@ from nicegui import run, ui
 
 from core.actions.fretting import calculate_fretting, load_fretting, load_fretting_setup
 from core.actions.parts import for_enabled_parts
+from core.fretting.harmonics import OFFERED_NODES, offered_nodes
 from core.fretting.settings import FrettingSetup, default_max_fret
 from core.fretting.tunings import BASS_STRING_COUNTS, CUSTOM, PRESETS, STRING_COUNTS, note_name, parse_note
 from core.models.track import Track
@@ -74,19 +75,32 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
                     "Moves every note up (+) or down (-) first: 12 = an octave. For music that sits too high or "
                     "too low as a whole, or to play it in another key."
                 )
-            with ui.row().classes("w-full items-center gap-4"):
-                fit_check = ui.checkbox("Fit notes into the guitar's range", value=setup.fit_range)
-                fit_check.tooltip(
-                    "For music wider than a guitar (piano): notes below the lowest string go up by octaves, "
-                    "notes above the chosen fret on the highest string come down by octaves. Notes that land on "
-                    "one already played there (octave doubles) are dropped."
-                )
-                fit_fret_input = ui.number(
-                    "Up to fret", value=setup.fit_fret, min=1, max=MAX_FRET_LIMIT, step=1, precision=0
-                ).classes("w-28")
-                fit_fret_input.tooltip("The highest fret (on the highest string) notes are fitted below.")
-                fit_fret_input.bind_enabled_from(fit_check, "value")
+            fit_check = ui.checkbox("Fit notes into the guitar's range", value=setup.fit_range)
+            fit_check.tooltip(
+                "For music wider than a guitar (piano): notes below the lowest string go up by octaves, "
+                "notes above the max fret on the highest string come down by octaves. Notes that land on "
+                "one already played there (octave doubles) are dropped."
+            )
             range_note = ui.label().classes("text-sm text-grey-8")
+            ui.separator()
+            ui.label("Harmonics").classes("text-sm font-bold")
+            ui.label(
+                "Notes marked as harmonics in the Quantized tab (with harmonics on there) are played as natural "
+                "harmonics at these nodes, written <12>. <12>, <7>, <5> are preferred; the others are used only "
+                "where nothing else works."
+            ).classes("text-xs text-grey-7")
+            with ui.row().classes("w-full items-center gap-1"):
+                ui.label("Allowed:").classes("text-sm text-grey-8 mr-1")
+                node_checks = {
+                    node: ui.checkbox(f"<{node}>", value=node in setup.harmonic_nodes).props("dense")
+                    for node in OFFERED_NODES
+                }
+            fretted_switch = ui.switch("Fretted harmonics", value=setup.fretted_harmonics)
+            fretted_switch.tooltip(
+                "A lone note (nothing else within 0.4 s) that the frets don't reach and no allowed natural "
+                "harmonic sounds may be played as a fretted harmonic: fretted an octave lower, touched 12 frets "
+                "above (past the neck: over the soundhole). Only where it would be left out otherwise."
+            )
         error = ui.label().classes("text-sm text-negative whitespace-pre-line")
         error.set_visibility(False)
         with ui.row().classes("w-full items-center no-wrap gap-2 mt-2"):
@@ -164,20 +178,18 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
             ok = False
         else:
             capo, max_fret = int(capo), int(max_fret)
+            fitting = offered_nodes(capo, max_fret)
+            for node, check_box in node_checks.items():  # only the nodes on the neck
+                check_box.set_visibility(node in fitting)
             frets_note.classes(replace="text-sm text-grey-8")
             if capo and ok:
                 sounding = " ".join(note_name(parse_note(t) + capo) for t in tuning)
                 frets_note.set_text(f"Frets above the capo: {max_fret - capo}. Open strings sound as {sounding}.")
             else:
                 frets_note.set_text(f"Frets used: {max_fret - capo}.")
-        fit_fret = fit_fret_input.value
         range_note.classes(replace="text-sm text-grey-8")
         if transpose_input.value is None:
             range_note.set_text("Enter how many semitones to transpose (0 = none).")
-            range_note.classes(replace="text-sm text-negative")
-            ok = False
-        elif fit_check.value and (fit_fret is None or capo is None or max_fret is None or not capo < fit_fret <= max_fret):
-            range_note.set_text("The fit fret must be above the capo and at most the max fret.")
             range_note.classes(replace="text-sm text-negative")
             ok = False
         elif fit_check.value and ok:
@@ -197,7 +209,6 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
             tuning=list(tuning),
             capo=int(capo_input.value),
             max_fret=int(max_fret_input.value),
-            fit_fret=int(fit_fret_input.value),
         )
 
     if preset_select.value == CUSTOM:
@@ -208,7 +219,6 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
     max_fret_input.on_value_change(lambda _: check())
     transpose_input.on_value_change(lambda _: check())
     fit_check.on_value_change(lambda _: check())
-    fit_fret_input.on_value_change(lambda _: check())
     build_fields()
 
     def set_running(on: bool) -> None:
@@ -234,7 +244,9 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
             max_fret=int(max_fret_input.value),
             transpose=int(transpose_input.value),
             fit_range=bool(fit_check.value),
-            fit_fret=int(fit_fret_input.value or setup.fit_fret),
+            # hidden ones (past the max fret) that are on stay saved, unused
+            harmonic_nodes=[node for node, check_box in node_checks.items() if check_box.value],
+            fretted_harmonics=bool(fretted_switch.value),
         )
         set_running(True)
         done, errors = await run.io_bound(

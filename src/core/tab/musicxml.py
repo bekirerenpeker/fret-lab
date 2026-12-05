@@ -1,20 +1,24 @@
 """The last step of a tab's MusicXML, after music21 exported it: what music21 can't write itself."""
 
+import copy
 import xml.etree.ElementTree as ET
 
 from music21 import pitch
 
 from core.fretting.settings import FrettingSetup
 from core.fretting.tunings import parse_note
-from core.sheet_music.notation import TAB_MARK
+from core.sheet_music.notation import HARMONIC_FRETTED, HARMONIC_NATURAL, TAB_MARK
 
 # the <attributes> children that come before <staff-details> (MusicXML order)
 _BEFORE_STAFF_DETAILS = {"footnote", "level", "divisions", "key", "time", "staves", "part-symbol", "instruments", "clef"}
 
 
 def finish_tab_xml(xml: bytes, setup: FrettingSetup) -> bytes:
-    """The string / fret marks (TAB_MARK fingerings) -> <technical><string>/<fret>; the instrument (number
-    of lines, the tuning of every string, the capo) -> <staff-details> in the first bar."""
+    """The string / fret marks (TAB_MARK fingerings) -> <technical><string>/<fret>, with harmonics before them:
+    natural ones <harmonic><natural/></harmonic> (alphaTab draws <fret> as the node and plays the harmonic's
+    pitch), fretted ones <harmonic><artificial/><base-pitch/></harmonic> plus a chord note an octave up marked
+    <touching-pitch/> (alphaTab plays the fret an octave up). The instrument (number of lines, the tuning of
+    every string, the capo) -> <staff-details> in the first bar."""
     start = xml.index(b"<score-partwise")
     head = xml[:start]  # the XML declaration and the DOCTYPE (ElementTree drops them)
     root = ET.fromstring(xml[start:])
@@ -23,15 +27,28 @@ def finish_tab_xml(xml: bytes, setup: FrettingSetup) -> bytes:
         for i, mark in reversed(list(enumerate(technical))):
             if mark.tag != "fingering" or not (mark.text or "").startswith(TAB_MARK):
                 continue
-            string, fret = mark.text[len(TAB_MARK) :].split(":")
+            string, fret, *flags = mark.text[len(TAB_MARK) :].split(":")
             technical.remove(mark)
-            for offset, (tag, text) in enumerate((("string", string), ("fret", fret))):
+            elements = []
+            if HARMONIC_NATURAL in flags:
+                harmonic = ET.Element("harmonic")
+                ET.SubElement(harmonic, "natural")
+                elements.append(harmonic)
+            elif HARMONIC_FRETTED in flags:
+                harmonic = ET.Element("harmonic")
+                ET.SubElement(harmonic, "artificial")
+                ET.SubElement(harmonic, "base-pitch")
+                elements.append(harmonic)
+            for tag, text in (("string", string), ("fret", fret)):
                 element = ET.Element(tag)
                 element.text = text
+                elements.append(element)
+            for offset, element in enumerate(elements):
                 technical.insert(i + offset, element)
 
     for part in root.iter("part"):
         _fill_tied(part)
+        _add_touching_notes(part)
         measure = part.find("measure")
         if measure is None:
             continue
@@ -50,8 +67,8 @@ def finish_tab_xml(xml: bytes, setup: FrettingSetup) -> bytes:
 
 def _fill_tied(part: ET.Element) -> None:
     """Notes music21 split itself (tied, e.g. a length no single note can write) only keep the marks on the
-    first piece: the others get the string / fret of the note they are tied from."""
-    last: dict[tuple, tuple[str, str]] = {}  # (voice, pitch) -> (string, fret) of the latest note
+    first piece: the others get the string / fret (and harmonic) of the note they are tied from."""
+    last: dict[tuple, tuple[str, str, bool]] = {}  # (voice, pitch) -> (string, fret, harmonic) of the latest note
     for measure in part.iter("measure"):
         for note in measure.iter("note"):
             p = note.find("pitch")
@@ -60,7 +77,8 @@ def _fill_tied(part: ET.Element) -> None:
             spot = (note.findtext("voice"), p.findtext("step"), p.findtext("alter"), p.findtext("octave"))
             string = note.find("notations/technical/string")
             if string is not None:
-                last[spot] = (string.text, note.findtext("notations/technical/fret"))
+                harmonic = note.find("notations/technical/harmonic/natural") is not None  # fretted: on the first only
+                last[spot] = (string.text, note.findtext("notations/technical/fret"), harmonic)
                 continue
             tied = any(t.get("type") == "stop" for t in note.findall("tie"))
             if not tied or spot not in last:
@@ -71,7 +89,39 @@ def _fill_tied(part: ET.Element) -> None:
             technical = notations.find("technical")
             if technical is None:
                 technical = ET.SubElement(notations, "technical")
-            ET.SubElement(technical, "string").text, ET.SubElement(technical, "fret").text = last[spot]
+            string_text, fret_text, harmonic = last[spot]
+            if harmonic:
+                ET.SubElement(ET.SubElement(technical, "harmonic"), "natural")
+            ET.SubElement(technical, "string").text = string_text
+            ET.SubElement(technical, "fret").text = fret_text
+
+
+def _add_touching_notes(part: ET.Element) -> None:
+    """After every fretted harmonic (its first piece, if tied): the touching pitch, an octave up, as a chord
+    note with a diamond head (MusicXML's way; alphaTab takes it as the harmonic of the note before it)."""
+    for measure in part.iter("measure"):
+        for i, note in reversed(list(enumerate(measure))):
+            if note.tag != "note" or note.find("notations/technical/harmonic/base-pitch") is None:
+                continue
+            if any(t.get("type") == "stop" for t in note.findall("tie")):
+                continue
+            touch = copy.deepcopy(note)
+            for child in list(touch):
+                if child.tag in ("chord", "tie", "accidental", "notehead", "notations", "lyric"):
+                    touch.remove(child)
+            octave = touch.find("pitch/octave")
+            if octave is None:
+                continue
+            octave.text = str(int(octave.text or "0") + 1)
+            touch.insert(0, ET.Element("chord"))
+            head = ET.Element("notehead")
+            head.text = "diamond"
+            after = next((j for j, c in enumerate(touch) if c.tag in ("staff", "beam")), len(touch))
+            touch.insert(after, head)
+            harmonic = ET.SubElement(ET.SubElement(ET.SubElement(touch, "notations"), "technical"), "harmonic")
+            ET.SubElement(harmonic, "artificial")
+            ET.SubElement(harmonic, "touching-pitch")
+            measure.insert(i + 1, touch)
 
 
 def _staff_details(setup: FrettingSetup) -> ET.Element:

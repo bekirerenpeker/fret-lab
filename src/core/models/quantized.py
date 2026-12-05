@@ -12,6 +12,7 @@ class QuantizedNote:
     region: str | None = None  # guid of the region whose settings placed it
     stroke: str | None = None  # "down" / "up" for a strum's notes (stroke directions on), else None
     stroke_sure: bool = False  # the direction came from the audio (not the pendulum rule)
+    harmonic: bool = False  # marked as played as a natural harmonic (quantize_harmonics.json)
 
 
 @dataclass

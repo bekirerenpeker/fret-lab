@@ -21,15 +21,23 @@ class FrettingSidebar:
         self.regions: list[Region] = []
         self.setup: FrettingSetup | None = None
         self.fit_counts: tuple[int, int] | None = None  # (moved, octave doubles dropped) when fitting the range
+        self.harmonics = (0, 0)  # notes placed as (natural, fretted) harmonics
         self.is_open = True
         self.expanded: set[str] = set()  # open items (kept when the list is rebuilt)
         self._render()
 
-    def show(self, regions: list[Region], setup: FrettingSetup, fit_counts: tuple[int, int] | None = None) -> None:
+    def show(
+        self,
+        regions: list[Region],
+        setup: FrettingSetup,
+        fit_counts: tuple[int, int] | None = None,
+        harmonics: tuple[int, int] = (0, 0),
+    ) -> None:
         """Rebuild with these regions and setup (every time the tab is opened: they may have changed)."""
         self.regions = regions
         self.setup = setup
         self.fit_counts = fit_counts
+        self.harmonics = harmonics
         self._render.refresh()
 
     def _toggle(self) -> None:
@@ -83,11 +91,16 @@ class FrettingSidebar:
             if setup.transpose:
                 ui.label(f"transposed {setup.transpose:+d} semitones").classes("text-sm")
             if setup.fit_range:
-                text = f"fitted into the range up to fret {setup.fit_fret}"
+                text = "fitted into the range"
                 if self.fit_counts is not None:
                     moved, merged = self.fit_counts
                     text += f": {moved} notes moved by octaves" + (f", {merged} octave doubles dropped" if merged else "")
                 ui.label(text).classes("text-sm")
+            if self.harmonics[0]:
+                nodes = " ".join(f"<{n}>" for n in setup.harmonic_nodes)
+                ui.label(f"natural harmonics ({nodes}): {self.harmonics[0]} placed").classes("text-sm")
+            if setup.fretted_harmonics:
+                ui.label(f"fretted harmonics: {self.harmonics[1]} placed").classes("text-sm")
             ui.label('Change it with "Calculate fretting…" in the track menu.').classes("text-xs text-grey-7")
 
     def _region_item(self, region: Region) -> None:

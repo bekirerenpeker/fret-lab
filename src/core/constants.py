@@ -26,6 +26,7 @@ NOTES_MERGED_FILENAME: str = "notes.json"  # notes/notes.json: the final, merged
 TRACK_RHYTHM_FILENAME: str = "rhythm.json"  # tracks/<id>/rhythm.json: the track's beats and bars
 TRACK_QUANTIZED_FILENAME: str = "quantized.json"  # tracks/<id>/quantized.json: the notes in bars and beats
 TRACK_QUANTIZE_PARTS_FILENAME: str = "quantize_parts.json"  # how the quantized notes are split into parts
+TRACK_QUANTIZE_HARMONICS_FILENAME: str = "quantize_harmonics.json"  # notes marked as natural harmonics
 TRACK_QUANTIZE_STROKES_FILENAME: str = "quantize_strokes.json"  # stroke directions: each strum measured in the audio
 
 TRACK_SHEET_MUSIC_FILENAME: str = "sheet_music.musicxml"  # parts/<part id>/sheet_music.musicxml: the score

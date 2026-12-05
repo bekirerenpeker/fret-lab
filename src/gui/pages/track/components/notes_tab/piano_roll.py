@@ -22,6 +22,8 @@ class PianoRoll(ui.element, component="piano_roll.js"):
         self._props["instruments"] = []
         self._props["noteInstruments"] = []
         self._props["strokes"] = []
+        self._props["harmonics"] = []
+        self._props["markHarmonics"] = False
 
     def set_notes(self, flat: list[float]) -> None:
         """flat: flat_notes(notes), shared with the synth."""
@@ -36,6 +38,15 @@ class PianoRoll(ui.element, component="piano_roll.js"):
     def set_strokes(self, flat: list[float]) -> None:
         """Stroke direction arrows at the top: [start_sec, 1 down / -1 up, from the audio (0/1), ...]."""
         self._props["strokes"] = flat
+
+    def set_harmonics(self, flags: list[int]) -> None:
+        """Per note (set_notes order) 0/1: marked as a harmonic (drawn with a bright frame)."""
+        self._props["harmonics"] = flags
+
+    def mark_harmonics(self, on_toggle) -> None:
+        """Let H over a note mark / unmark it as a harmonic: on_toggle(start_sec, pitch) is called."""
+        self._props["markHarmonics"] = True
+        self.on("toggle_harmonic", lambda e: on_toggle(e.args["start"], e.args["pitch"]))
 
     def set_groups(self, groups: list[dict], note_groups: list[int]) -> None:
         """Colour each note by its group (instrument, part, ...; when there are several) and show the group's

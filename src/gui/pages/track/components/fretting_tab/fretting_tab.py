@@ -84,7 +84,7 @@ class FrettingTab(ui.column):
         assert self._sidebar is not None
         regions = get_regions(self.track, project_folder)
         self._view.set_regions(regions)
-        self._sidebar.show(regions, fretting.setup, (fretting.moved, fretting.merged))
+        self._sidebar.show(regions, fretting.setup, (fretting.moved, fretting.merged), (fretting.harmonics, fretting.artificial_harmonics))
         self._lines.set_rhythm(rhythm)
         self._view.set_metronome_beats(rhythm.beats, rhythm.downbeats)
         shown = (part.id, file.stat().st_mtime_ns)

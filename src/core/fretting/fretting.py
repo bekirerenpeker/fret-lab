@@ -10,7 +10,7 @@ Internally strings count from the lowest (0) and frets are on the neck (not from
 """
 
 from collections.abc import Hashable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -37,6 +37,10 @@ W_FRETTED = 0.4  # per finger pressing (a barre = one; x prefer_low): open strin
 W_HEIGHT = 0.12  # per fret the hand is above the first one (x prefer_low)
 W_BASS_HIGH = 1.0  # per string a bass note is above the lower half of the strings (guitars only)
 W_CROSSED = 1.5  # per pair of notes on strings in the other order than their pitches
+W_NOT_HARMONIC = 30.0  # a note marked as a natural harmonic, played as a normal note (< W_LEAVE_OUT)
+W_HARMONIC_OTHER = 4.0  # a harmonic at a node not in W_HARMONIC_NODE (19, 24, 4, 9, 16: only when nothing else works)
+W_HARMONIC_NODE = {12: 0.2, 7: 0.5, 5: 0.7}  # a harmonic at this node (from the capo)
+W_FRETTED_HARMONIC = 30.0  # a fretted (artificial) harmonic: only where nothing else plays the note (< W_LEAVE_OUT)
 
 # ----- moving costs (between steps) -----
 W_SHIFT = 1.0  # any move of the hand (x avoid_moving)
@@ -64,13 +68,18 @@ class NoteIn:
     pitch: int
     voice: str
     region: str | None
+    # marked as a natural harmonic: where one sounds its pitch, [(string index, low first; node from the capo)]
+    harmonics: list[tuple[int, int]] = field(default_factory=list)
+    fretted_harmonic: bool = False  # may be played as a fretted harmonic (fretted an octave lower, touched 12 above)
 
 
 @dataclass
 class NoteOut:
     string: int  # 1 = highest (as in tab); 0 = left out
-    fret: int  # from the capo; -1 = left out
+    fret: int  # from the capo; -1 = left out (a harmonic: its node)
     reason: str = ""  # why it was left out
+    harmonic: bool = False  # played as a natural harmonic
+    artificial: bool = False  # played as a fretted harmonic: fret pressed, touched 12 frets above
 
 
 @dataclass
@@ -132,7 +141,9 @@ class _Options:
     """A step's options (O of them, k notes): arrays, one row per option."""
 
     strings: np.ndarray  # (O, k) string of each note, -1 = left out
-    frets: np.ndarray  # (O, k) fret on the neck, 0 = open, -1 = left out
+    frets: np.ndarray  # (O, k) fret on the neck, 0 = open (a harmonic too: it presses nothing), -1 = left out
+    nodes: np.ndarray  # (O, k) a harmonic's node on the neck, 0 = not a harmonic
+    artificial: np.ndarray  # (O, k) bool: a fretted harmonic (frets: the pressed fret, an octave below its pitch)
     position: np.ndarray  # (O,)
     top: np.ndarray  # (O,)
     hold: np.ndarray  # (O,) cost to hold
@@ -149,19 +160,25 @@ def _step_options(
     pitches: list[int],
     voices: list[str],
     ends: list[float],
+    harmonics: list[list[tuple[int, int]]],
+    fretted_harmonics: list[bool],
     neck: _Neck,
     prefs: FrettingPreferences,
 ) -> _Options:
     n = len(neck.open)
     k = len(pitches)
     usable = neck.max_fret - neck.capo
-    candidates: list[list[tuple[int, int]]] = []
-    for pitch in pitches:
+    # per note: (string, fret on the neck, harmonic's node on the neck or 0, fretted harmonic)
+    candidates: list[list[tuple[int, int, int, bool]]] = []
+    for pitch, places, fretted_harmonic in zip(pitches, harmonics, fretted_harmonics):
         c = []
         for s, open_pitch in enumerate(neck.open):
             rel = pitch - open_pitch
             if 0 <= rel <= usable:
-                c.append((s, 0 if rel == 0 else neck.capo + rel))
+                c.append((s, 0 if rel == 0 else neck.capo + rel, 0, False))
+            if fretted_harmonic and 1 <= rel - 12 <= usable:  # pressed on the neck (touched 12 above: may be past it)
+                c.append((s, neck.capo + rel - 12, 0, True))
+        c += [(s, 0, neck.capo + node, False) for s, node in places]
         candidates.append(c)
     out_of_range = sum(1 for c in candidates if not c)
     in_range = k - out_of_range
@@ -170,60 +187,71 @@ def _step_options(
     max_span = int(max(tops[p] - p for p in neck.positions)) if len(neck.positions) else 0
     order = sorted(range(k), key=lambda j: len(candidates[j]))  # fewest choices first: prunes early
 
-    def search(max_leave: int) -> list[tuple[list[int], list[int]]]:
-        found: list[tuple[list[int], list[int]]] = []
+    def search(max_leave: int) -> list[tuple[list[int], list[int], list[int], list[bool]]]:
+        found: list[tuple[list[int], list[int], list[int], list[bool]]] = []
         strings = [-1] * k
         frets = [-1] * k
+        nodes = [0] * k
+        arts = [False] * k
 
         def go(i: int, used: int, low: int, high: int, left: int) -> None:
             if i == k:
-                found.append((strings.copy(), frets.copy()))
+                found.append((strings.copy(), frets.copy(), nodes.copy(), arts.copy()))
                 return
             j = order[i]
-            for s, f in candidates[j]:
+            for s, f, h, a in candidates[j]:
                 if used >> s & 1:
                     continue
-                lo, hi = (min(low, f), max(high, f)) if f > 0 else (low, high)
-                if f > 0 and hi - lo > max_span:
+                at = f or h  # where the hand has to be (0: anywhere)
+                lo, hi = (min(low, at), max(high, at)) if at > 0 else (low, high)
+                if at > 0 and hi - lo > max_span:
                     continue
-                strings[j], frets[j] = s, f
+                strings[j], frets[j], nodes[j], arts[j] = s, f, h, a
                 go(i + 1, used | 1 << s, lo, hi, left)
             if left < max_leave:
-                strings[j], frets[j] = -1, -1
+                strings[j], frets[j], nodes[j], arts[j] = -1, -1, 0, False
                 go(i + 1, used, low, high, left + 1)
-            strings[j], frets[j] = -1, -1
+            strings[j], frets[j], nodes[j], arts[j] = -1, -1, 0, False
 
         go(0, 0, 10**6, -1, 0)
         return found
 
     max_leave = out_of_range + max(0, in_range - n) + (1 if in_range >= 3 else 0)
     assignments = search(max_leave)
-    while not any(_fits(s, f, tops, neck) for s, f in assignments):
+    while not any(_fits(s, f, h, tops, neck) for s, f, h, _ in assignments):
         max_leave += 1  # nothing fits the hand: more notes may be left out
         assignments = search(max_leave)
 
     low_w = _multiplier(prefs.prefer_low)
-    rows = []  # (strings, frets, position, top, hold, stretch, fretted)
+    rows = []  # (strings, frets, nodes, artificial, position, top, hold, stretch, fretted)
     half = n // 2 - 1
     voices_matter = n not in BASS_STRING_COUNTS  # on a bass guitar everything is bass
-    for strings, frets in assignments:
+    for strings, frets, nodes, arts in assignments:
         fretted = [f for f in frets if f > 0]
+        reach = fretted + [h for h in nodes if h > 0]  # a harmonic needs the hand at its node, pressing nothing
         left = sum(1 for s in strings if s < 0)
         base = W_LEAVE_OUT * left
         for j in range(k):
             s = strings[j]
             if voices_matter and s >= 0 and voices[j] == VOICE_BASS:
                 base += W_BASS_HIGH * max(0, s - half)
+            if nodes[j] > 0:
+                base += W_HARMONIC_NODE.get(nodes[j] - neck.capo, W_HARMONIC_OTHER)
+            elif s >= 0 and harmonics[j]:
+                base += W_NOT_HARMONIC
+            if arts[j]:
+                base += W_FRETTED_HARMONIC
         for a in range(k):  # pitches go up; strings should too
             for b in range(a + 1, k):
                 if strings[a] >= 0 and strings[b] >= 0 and strings[a] > strings[b]:
                     base += W_CROSSED
-        if not fretted:
+        if not reach:
             for p in neck.positions:
-                rows.append((strings, frets, int(p), int(tops[p]), base, 0.0, False))
+                rows.append((strings, frets, nodes, arts, int(p), int(tops[p]), base, 0.0, False))
             continue
-        lo, hi = min(fretted), max(fretted)
-        at_low = sum(1 for f in fretted if f == lo)
+        lo, hi = min(reach), max(reach)
+        fret_lo = min(fretted) if fretted else -1
+        at_low = sum(1 for f in fretted if f == fret_lo)
         barre = _fingers(strings, frets, index_on_lowest=True)  # hand at the lowest fret
         lower = _fingers(strings, frets, index_on_lowest=False)  # hand lower: index finger idle
         if barre[0] > FINGERS and lower[0] > FINGERS - 1:
@@ -231,7 +259,7 @@ def _step_options(
         for p in range(max(neck.capo + 1, hi - max_span), lo + 1):
             if tops[p] < hi:
                 continue
-            if p == lo:
+            if p == fret_lo:
                 if barre[0] > FINGERS:
                     continue
                 extra = (W_BARRE if at_low >= 2 else 0.0) + W_PARTIAL_BARRE * barre[1]
@@ -242,14 +270,16 @@ def _step_options(
                 extra = W_PARTIAL_BARRE * lower[1] + W_FRETTED * low_w * lower[0]
             stretch = max(0.0, float(_Neck.span(p, hi) - _Neck.span(p, p + COMFORT_FRETS)))
             hold = base + extra + W_STRETCH * stretch + W_HEIGHT * low_w * (p - neck.capo - 1)
-            rows.append((strings, frets, p, int(tops[p]), hold, stretch, True))
+            rows.append((strings, frets, nodes, arts, p, int(tops[p]), hold, stretch, True))
 
     if len(rows) > MAX_OPTIONS:
-        rows.sort(key=lambda r: r[4])
+        rows.sort(key=lambda r: r[6])
         rows = rows[:MAX_OPTIONS]
     count = len(rows)
     strings = np.array([r[0] for r in rows], dtype=np.int16).reshape(count, k)
     frets = np.array([r[1] for r in rows], dtype=np.int16).reshape(count, k)
+    nodes = np.array([r[2] for r in rows], dtype=np.int16).reshape(count, k)
+    artificial = np.array([r[3] for r in rows], dtype=bool).reshape(count, k)
     used = np.zeros((count, n), dtype=bool)
     pitch_on = np.full((count, n), -1, dtype=np.int16)
     fret_on = np.full((count, n), -1, dtype=np.int16)
@@ -266,11 +296,13 @@ def _step_options(
     return _Options(
         strings=strings,
         frets=frets,
-        position=np.array([r[2] for r in rows]),
-        top=np.array([r[3] for r in rows]),
-        hold=np.array([r[4] for r in rows]),
-        stretch=np.array([r[5] for r in rows]),
-        fretted=np.array([r[6] for r in rows], dtype=bool),
+        nodes=nodes,
+        artificial=artificial,
+        position=np.array([r[4] for r in rows]),
+        top=np.array([r[5] for r in rows]),
+        hold=np.array([r[6] for r in rows]),
+        stretch=np.array([r[7] for r in rows]),
+        fretted=np.array([r[8] for r in rows], dtype=bool),
         used=used,
         pitch_on=pitch_on,
         fret_on=fret_on,
@@ -305,17 +337,19 @@ def _fingers(strings: list[int], frets: list[int], index_on_lowest: bool) -> tup
     return fingers, partial
 
 
-def _fits(strings: list[int], frets: list[int], tops: np.ndarray, neck: _Neck) -> bool:
-    """Some hand position reaches all fretted notes with the fingers there are."""
+def _fits(strings: list[int], frets: list[int], nodes: list[int], tops: np.ndarray, neck: _Neck) -> bool:
+    """Some hand position reaches all fretted notes and harmonics' nodes with the fingers there are."""
     fretted = [f for f in frets if f > 0]
-    if not fretted:
+    reach = fretted + [h for h in nodes if h > 0]
+    if not reach:
         return True
-    lo, hi = min(fretted), max(fretted)
-    if tops[lo] >= hi and _fingers(strings, frets, index_on_lowest=True)[0] <= FINGERS:
+    lo, hi = min(reach), max(reach)
+    fret_lo = min(fretted) if fretted else -1
+    if fret_lo == lo and tops[lo] >= hi and _fingers(strings, frets, index_on_lowest=True)[0] <= FINGERS:
         return True
     if _fingers(strings, frets, index_on_lowest=False)[0] > FINGERS - 1:
         return False
-    return any(tops[p] >= hi for p in range(neck.capo + 1, lo))
+    return any(tops[p] >= hi for p in range(neck.capo + 1, lo if fret_lo == lo else lo + 1))
 
 
 def _grip(frets: np.ndarray, opens: np.ndarray, position: np.ndarray) -> tuple[np.ndarray, ...]:
@@ -520,6 +554,8 @@ def fret_notes(
             [notes[i].pitch for i in members],
             [notes[i].voice for i in members],
             [notes[i].end_sec for i in members],
+            [notes[i].harmonics for i in members],
+            [notes[i].fretted_harmonic for i in members],
             neck,
             prefs,
         )
@@ -658,12 +694,14 @@ def fret_notes(
         time = notes[members[0]].start_sec
         barre, partials, held = _shown_shape(*shown[index], n, capo)
         for j, i in enumerate(members):
-            s, f = int(opts.strings[o, j]), int(opts.frets[o, j])
+            s, f, h = int(opts.strings[o, j]), int(opts.frets[o, j]), int(opts.nodes[o, j])
             if s < 0:
                 in_range = any(0 <= notes[i].pitch - p <= max_fret - capo for p in open_pitches)
                 out_notes[i] = NoteOut(0, -1, LEFT_OUT_FIT if in_range else LEFT_OUT_RANGE)
+            elif h > 0:
+                out_notes[i] = NoteOut(n - s, h - capo, harmonic=True)
             else:
-                out_notes[i] = NoteOut(n - s, 0 if f == 0 else f - capo)
+                out_notes[i] = NoteOut(n - s, 0 if f == 0 else f - capo, artificial=bool(opts.artificial[o, j]))
         position = int(opts.position[o])
         hard = False
         if last_position is not None:

@@ -9,6 +9,8 @@ const MARGIN = 2; // extra semitones above / below the notes found
 const NOTE_EDGE = "#ffffff"; // white line at each note start: the strongest contrast against the blue fill
 const PITCH_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const STROKE_MIN_PX = 6; // closer together than this: no stroke arrows (zoomed too far out)
+const HARMONIC_EDGE = "#ffea00"; // notes marked as harmonics: a bright yellow frame (with a dark rim around it)
+const HARMONIC_RIM = "#212121";
 
 // a stroke direction arrow: a stem from y0 to y1 with the head at the end it points to (down = towards y1)
 function strokeArrow(ctx, x, y0, y1, down, sure) {
@@ -36,7 +38,7 @@ export default {
   template: `
     <div ref="box" :style="{ position: 'relative', width: '100%', minWidth: 0, height: height + 'px' }">
       <canvas ref="canvas" style="position: absolute; inset: 0; width: 100%; height: 100%"
-        @mousemove="hover" @mouseleave="$refs.canvas.title = ''"></canvas>
+        @mousemove="hover" @mouseleave="$refs.canvas.title = ''; hovered = null"></canvas>
     </div>
   `,
   props: {
@@ -46,12 +48,15 @@ export default {
     instruments: Array, // optional: [{name, color}], with noteInstruments: notes drawn in their instrument's
     noteInstruments: Array, // colour (only when there are several), hover shows the instrument
     strokes: Array, // optional, flat: [start_sec, 1 down / -1 up, from the audio (0/1), ...]: arrows at the top
+    harmonics: Array, // optional: per note 0/1, marked as a harmonic (drawn with a bright frame)
+    markHarmonics: Boolean, // H over a note marks / unmarks it: emits "toggle_harmonic" {start, pitch}
   },
   data() {
-    return { viewTime: 0, viewZoom: 1, viewSegments: [] };
+    return { viewTime: 0, viewZoom: 1, viewSegments: [], hovered: null, marks: [] };
   },
   watch: {
     notes() { this.fitPitchRange(); this.draw(); },
+    harmonics: { handler(value) { this.marks = [...(value || [])]; this.draw(); }, immediate: true },
     noteInstruments() { this.draw(); },
     strokes() { this.draw(); },
     height() { this.$nextTick(this.draw); },
@@ -79,34 +84,52 @@ export default {
       this.resizeObserver = new ResizeObserver(() => this.draw());
     }
     this.resizeObserver.observe(this.$refs.box);
+    this.onKeyDown = (e) => {
+      if (!this.markHarmonics || e.repeat || e.key.toLowerCase() !== "h" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target.closest("input, textarea, [contenteditable='true']")) return;
+      if (this.hovered === null || !this.$el.offsetParent) return; // no note under the mouse / hidden tab
+      const i = this.hovered;
+      this.marks[i / 4] = this.marks[i / 4] ? 0 : 1; // shown at once; Python saves it and sends the notes again
+      this.draw();
+      this.$emit("toggle_harmonic", { start: this.notes[i], pitch: this.notes[i + 2] });
+    };
+    window.addEventListener("keydown", this.onKeyDown);
     this.draw();
   },
   unmounted() {
+    window.removeEventListener("keydown", this.onKeyDown);
     this.resizeObserver.disconnect();
     if (this.host) this.host.removeEventListener("viewchange", this.onView);
   },
   methods: {
-    // tooltip: the note under the mouse, with its instrument (only when instruments are given)
+    // the note under the mouse (kept for H); tooltip: its name with its instrument (when instruments are
+    // given) and whether it is marked as a harmonic
     hover(event) {
       const canvas = this.$refs.canvas;
       const l = this.layout;
-      if (!l || !this.instruments || !this.instruments.length) return;
+      if (!l) return;
       const rect = canvas.getBoundingClientRect();
       const x = event.clientX - rect.left;
       const y = event.clientY - rect.top;
-      let text = "";
+      this.hovered = null;
       if (x >= l.x0 && x <= l.x0 + l.areaWidth) {
         const pitch = l.hi - Math.floor(y / l.rowHeight);
         const t = l.start + (x - l.x0) * l.secPerPx;
         const notes = this.notes || [];
-        const own = this.noteInstruments || [];
         for (let i = 0; i < notes.length; i += 4) {
-          if (notes[i + 2] !== pitch || t < notes[i] || t > notes[i + 1]) continue;
-          const name = PITCH_NAMES[((pitch % 12) + 12) % 12] + (Math.floor(pitch / 12) - 1);
-          const instrument = this.instruments[own[i / 4]];
-          text = instrument ? `${name} · ${instrument.name}` : name;
-          break;
+          if (notes[i + 2] === pitch && t >= notes[i] && t <= notes[i + 1]) { this.hovered = i; break; }
         }
+      }
+      let text = "";
+      const instruments = this.instruments || [];
+      if (this.hovered !== null && (instruments.length || this.markHarmonics)) {
+        const i = this.hovered;
+        const pitch = this.notes[i + 2];
+        text = PITCH_NAMES[((pitch % 12) + 12) % 12] + (Math.floor(pitch / 12) - 1);
+        const instrument = instruments[(this.noteInstruments || [])[i / 4]];
+        if (instrument) text += ` · ${instrument.name}`;
+        if (this.marks[i / 4]) text += " · harmonic";
+        if (this.markHarmonics) text += this.marks[i / 4] ? " (H: unmark)" : " (H: mark as a harmonic)";
       }
       if (canvas.title !== text) canvas.title = text;
     },
@@ -249,6 +272,14 @@ export default {
         if (w > 4) {
           ctx.fillStyle = NOTE_EDGE;
           ctx.fillRect(x, y, 2, barHeight); // start line
+        }
+        if (this.marks[i / 4]) { // a harmonic: a bright frame with a dark rim, clear on any background
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = HARMONIC_RIM;
+          ctx.strokeRect(x - 1.5, y - 1.5, w + 3, barHeight + 3);
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = HARMONIC_EDGE;
+          ctx.strokeRect(x - 1, y - 1, w + 2, barHeight + 2);
         }
       }
 

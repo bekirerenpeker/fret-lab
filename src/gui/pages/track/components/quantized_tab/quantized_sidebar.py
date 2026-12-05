@@ -17,14 +17,20 @@ class QuantizedSidebar:
 
     on_region_change(region_guid, settings) is called with the full settings whenever one changes,
     and with {} when they are reset to the defaults. on_parts_change(setup) with the whole parts setup
-    whenever any of it changes.
+    whenever any of it changes. on_harmonics_change(enabled) when harmonics are switched on / off.
     """
 
     def __init__(
-        self, on_region_change: Callable[[str, dict], object], on_parts_change: Callable[[PartsSetup], object]
+        self,
+        on_region_change: Callable[[str, dict], object],
+        on_parts_change: Callable[[PartsSetup], object],
+        on_harmonics_change: Callable[[bool], object],
     ) -> None:
         self.on_region_change = on_region_change
         self.on_parts_change = on_parts_change
+        self.on_harmonics_change = on_harmonics_change
+        self.harmonics_enabled = False
+        self.harmonics = 0  # notes marked as harmonics (of the parts shown)
         self.regions: list[Region] = []
         self.setup = PartsSetup()
         self.parts: list[dict] = []  # parts_summary of the last quantizing
@@ -32,11 +38,22 @@ class QuantizedSidebar:
         self.expanded: set[str] = set()  # open items (kept when the list is rebuilt)
         self._render()
 
-    def show(self, regions: list[Region], setup: PartsSetup) -> None:
-        """Rebuild with these regions and parts setup (every time the tab is opened: they may have changed)."""
+    def show(self, regions: list[Region], setup: PartsSetup, harmonics_enabled: bool) -> None:
+        """Rebuild with these regions, parts setup and harmonics switch (every time the tab is opened: they may
+        have changed)."""
         self.regions = regions
         self.setup = setup
+        self.harmonics_enabled = harmonics_enabled
         self._render.refresh()
+
+    def set_harmonics(self, count: int) -> None:
+        """How many notes are marked as harmonics (after each quantizing)."""
+        self.harmonics = count
+        self._harmonics_row.refresh()
+
+    def _harmonics_switched(self, enabled: bool) -> object:
+        self.harmonics_enabled = enabled
+        return self.on_harmonics_change(enabled)
 
     def set_parts(self, parts: list[dict]) -> None:
         """The parts of the last quantizing (parts_summary): their rows."""
@@ -94,6 +111,7 @@ class QuantizedSidebar:
                 "Regions are edited in the Audio tab."
             ).classes("text-xs text-grey-7")
             self._parts_card()
+            self._harmonics_card()
             for region in self.regions:
                 self._region_item(region)
 
@@ -148,6 +166,28 @@ class QuantizedSidebar:
                 ui.switch(
                     value=part["enabled"], on_change=lambda e, i=part["id"]: self._switch(i, e.value)
                 ).props("dense")
+
+    def _harmonics_card(self) -> None:
+        with ui.card().props("flat bordered").classes("w-full gap-1 p-2"):
+            self._harmonics_row()
+            ui.label(
+                "Hover a note and press H to mark it as played as a natural harmonic (again: unmark). On: the "
+                "fretting plays marked notes as harmonics (Calculate fretting… picks the allowed nodes). Off: "
+                "they are played as normal notes; the marks are kept."
+            ).classes("text-xs text-grey-7")
+
+    @ui.refreshable_method
+    def _harmonics_row(self) -> None:
+        with ui.row().classes("w-full items-center no-wrap gap-2"):
+            ui.element("div").classes("rounded shrink-0").style(
+                "width: 14px; height: 14px; background: #1976d2; border: 2px solid #ffea00;"
+                " box-shadow: 0 0 0 1px #212121"
+            )
+            ui.label("Harmonics").classes("flex-1 font-bold ellipsis")
+            ui.label(f"{self.harmonics} notes").classes("text-xs text-grey-7")
+            ui.switch(value=self.harmonics_enabled, on_change=lambda e: self._harmonics_switched(e.value)).props(
+                "dense"
+            )
 
     def _region_item(self, region: Region) -> None:
         with ui.card().props("flat bordered").classes("w-full p-0"), self._expansion(region.guid) as item:

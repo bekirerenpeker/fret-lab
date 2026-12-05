@@ -9,6 +9,7 @@ from core.actions.rhythm import load_rhythm
 from core.actions.track import get_track_audio_file, get_track_folder, load_track_metadata
 from core.constants import (
     NOTES_MERGED_FILENAME,
+    TRACK_QUANTIZE_HARMONICS_FILENAME,
     TRACK_QUANTIZE_PARTS_FILENAME,
     TRACK_QUANTIZE_STROKES_FILENAME,
     TRACK_QUANTIZED_FILENAME,
@@ -19,6 +20,7 @@ from core.models.quantized import ALL_PART, PartNotes, Quantized, part_view
 from core.models.region import Region
 from core.models.rhythm import Rhythm
 from core.quantize.grid import BeatGrid
+from core.quantize.harmonics import FoundNotes, HarmonicMarks
 from core.quantize.parts import NO_SPLIT, SPLITTERS, PartsSetup, part_color
 from core.quantize.quantize import quantize
 from core.quantize.settings import QUANTIZE_SETTINGS_KEY, QuantizeSettings
@@ -58,6 +60,37 @@ def save_parts_setup(project_folder: str, track_id: str, setup: PartsSetup) -> N
     _parts_file(project_folder, track_id).write_bytes(orjson.dumps(dict_from_class(setup), option=orjson.OPT_INDENT_2))
 
 
+def _harmonics_file(project_folder: str, track_id: str) -> Path:
+    return get_track_folder(project_folder, track_id) / TRACK_QUANTIZE_HARMONICS_FILENAME
+
+
+def load_harmonic_marks(project_folder: str, track_id: str) -> HarmonicMarks:
+    """The notes marked as harmonics and whether harmonics are on (none, off: if never saved)."""
+    file = _harmonics_file(project_folder, track_id)
+    return class_from_dict(HarmonicMarks, orjson.loads(file.read_bytes())) if file.is_file() else HarmonicMarks()
+
+
+def _save_harmonic_marks(project_folder: str, track_id: str, marks: HarmonicMarks) -> None:
+    _harmonics_file(project_folder, track_id).write_bytes(orjson.dumps(dict_from_class(marks)))
+
+
+def toggle_harmonic(project_folder: str, track_id: str, seconds: float, pitch: int) -> None:
+    """Mark the note at this time (a quantized note's start) and pitch as a harmonic, or unmark it."""
+    marks = load_harmonic_marks(project_folder, track_id)
+    key = FoundNotes(load_notes(project_folder, track_id) or []).key(seconds, pitch)
+    if key in marks.notes:
+        marks.notes.remove(key)
+    else:
+        marks.notes.append(key)
+    _save_harmonic_marks(project_folder, track_id, marks)
+
+
+def set_harmonics_enabled(project_folder: str, track_id: str, enabled: bool) -> None:
+    marks = load_harmonic_marks(project_folder, track_id)
+    marks.enabled = enabled
+    _save_harmonic_marks(project_folder, track_id, marks)
+
+
 def region_quantize_settings(region: Region) -> QuantizeSettings:
     """The region's quantize settings (defaults for anything not set)."""
     return class_from_dict(QuantizeSettings, region.settings.get(QUANTIZE_SETTINGS_KEY, {}))
@@ -68,7 +101,7 @@ def update_quantized(project_folder: str, track_id: str) -> Quantized | None:
 
     Each note uses the quantize settings of its region (the one that won at its start in the notes merge).
     Then the notes are split into parts (quantize_parts.json), switched-off parts marked as not enabled, and
-    (if switched on) the strums get their stroke directions.
+    (if switched on) the strums get their stroke directions; the notes marked as harmonics get their flag.
     Returns None (and removes an old quantized.json) if the notes or the rhythm are missing.
     """
     file = _quantized_file(project_folder, track_id)
@@ -91,20 +124,28 @@ def update_quantized(project_folder: str, track_id: str) -> Quantized | None:
         grid = BeatGrid(rhythm)
         slopes = _strum_slopes(project_folder, track_id, quantized, grid) if setup.strokes == STROKES_AUDIO else {}
         apply_strokes(quantized, setup.strokes, grid, slopes)
+    marked = set(load_harmonic_marks(project_folder, track_id).notes)
+    if marked:
+        grid = BeatGrid(rhythm)
+        found = FoundNotes(notes)
+        for part in quantized.parts:
+            for note in part.notes:
+                note.harmonic = found.key(grid.to_sec(grid.position(note.bar, note.beat)), note.pitch) in marked
     tmp = file.with_suffix(".tmp")
     tmp.write_bytes(orjson.dumps(dict_from_class(quantized)))  # compact (long lists)
     os.replace(tmp, file)
     return quantized
 
 
-def _audio_stamp(project_folder: str, track_id: str) -> str:
+def audio_stamp(project_folder: str, track_id: str) -> str:
     stat = get_track_audio_file(project_folder, load_track_metadata(project_folder, track_id)).stat()
     return f"{stat.st_mtime_ns}:{stat.st_size}"
 
 
 def _inputs_fingerprint(project_folder: str, track_id: str) -> str:
     """What the quantized notes are made from: the notes, the rhythm, every region's quantize settings, the
-    split into parts (and stroke directions) and, for stroke directions from the audio, the audio."""
+    split into parts (and stroke directions), the notes marked as harmonics and, for stroke directions from the
+    audio, the audio."""
     folder = get_track_folder(project_folder, track_id)
     regions = get_regions(load_track_metadata(project_folder, track_id), project_folder)
     setup = load_parts_setup(project_folder, track_id)
@@ -113,7 +154,8 @@ def _inputs_fingerprint(project_folder: str, track_id: str) -> str:
         {
             "regions": {r.guid: dict_from_class(region_quantize_settings(r)) for r in regions},
             "parts": dict_from_class(setup),
-            "audio": _audio_stamp(project_folder, track_id) if setup.strokes == STROKES_AUDIO else "",
+            "audio": audio_stamp(project_folder, track_id) if setup.strokes == STROKES_AUDIO else "",
+            "harmonics": sorted(load_harmonic_marks(project_folder, track_id).notes),
         },
     )
 
@@ -136,9 +178,9 @@ def _strum_slopes(project_folder: str, track_id: str, quantized: Quantized, grid
 
     file = get_track_folder(project_folder, track_id) / TRACK_QUANTIZE_STROKES_FILENAME
     audio_file = get_track_audio_file(project_folder, load_track_metadata(project_folder, track_id))
-    audio_stamp = _audio_stamp(project_folder, track_id)
+    stamp = audio_stamp(project_folder, track_id)
     cache = orjson.loads(file.read_bytes()) if file.is_file() else {}
-    slopes: dict[str, float | None] = cache.get("slopes", {}) if cache.get("audio") == audio_stamp else {}
+    slopes: dict[str, float | None] = cache.get("slopes", {}) if cache.get("audio") == stamp else {}
     wanted = {}
     for strums in part_strums(quantized):
         for (bar, beat), notes in strums.items():
@@ -152,7 +194,7 @@ def _strum_slopes(project_folder: str, track_id: str, quantized: Quantized, grid
         filters: dict = {}
         for key in missing:
             slopes[key] = measure_slope(audio, sample_rate, *wanted[key], filters)
-        file.write_bytes(orjson.dumps({"audio": audio_stamp, "slopes": slopes}))
+        file.write_bytes(orjson.dumps({"audio": stamp, "slopes": slopes}))
     return {key: slopes[key] for key in wanted}
 
 
@@ -173,14 +215,18 @@ def load_part(project_folder: str, track_id: str, part_id: str = ALL_PART) -> Pa
     return None if quantized is None else part_view(quantized, part_id)
 
 
-def quantized_seconds(quantized: Quantized, rhythm: Rhythm) -> tuple[list[float], list[int], list[float]]:
+def quantized_seconds(
+    quantized: Quantized, rhythm: Rhythm
+) -> tuple[list[float], list[int], list[float], list[int]]:
     """The notes of the enabled parts laid out on the rhythm's beats, flat for the piano roll and the synth:
-    [start_sec, end_sec, pitch, velocity, ...]; for each note the index of its part (in quantized.parts); and
-    the strums' stroke directions: [start_sec, 1 down / -1 up, from the audio (0/1), ...]."""
+    [start_sec, end_sec, pitch, velocity, ...]; for each note the index of its part (in quantized.parts); the
+    strums' stroke directions: [start_sec, 1 down / -1 up, from the audio (0/1), ...]; for each note whether it
+    is marked as a harmonic (0/1)."""
     grid = BeatGrid(rhythm)
     flat: list[float] = []
     note_parts: list[int] = []
     strokes: list[float] = []
+    harmonics: list[int] = []
     for index, part in enumerate(quantized.parts):
         if not part.enabled:
             continue
@@ -190,10 +236,11 @@ def quantized_seconds(quantized: Quantized, rhythm: Rhythm) -> tuple[list[float]
             sec = round(grid.to_sec(start), 4)
             flat += [sec, round(grid.to_sec(start + note.length), 4), note.pitch, note.velocity]
             note_parts.append(index)
+            harmonics.append(int(note.harmonic))
             if note.stroke and (note.bar, note.beat) not in stroked:
                 stroked.add((note.bar, note.beat))
                 strokes += [sec, 1 if note.stroke == "down" else -1, int(note.stroke_sure)]
-    return flat, note_parts, strokes
+    return flat, note_parts, strokes, harmonics
 
 
 def parts_summary(quantized: Quantized) -> list[dict]:

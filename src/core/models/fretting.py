@@ -21,6 +21,8 @@ class FrettedNote:
     fret: int  # counted from the capo, as written in tab (0 = open / the capo)
     stroke: str | None = None  # "down" / "up": its quantized note's stroke direction
     stroke_sure: bool = False  # ... from the audio (not the pendulum rule)
+    harmonic: int | None = None  # a natural harmonic at this node (= fret, from the capo); None = a normal note
+    artificial: bool = False  # a fretted harmonic: fret pressed (an octave below pitch), touched 12 frets above
 
 
 @dataclass
@@ -68,6 +70,8 @@ class Fretting:
     fingerprint: str = ""  # of the inputs, to tell when it is out of date
     moved: int = 0  # notes moved by octaves to fit the range (setup.fit_range)
     merged: int = 0  # notes dropped because moving them landed them on a note already there (octave doubles)
+    harmonics: int = 0  # notes played as natural harmonics (marked in the Quantized tab)
+    artificial_harmonics: int = 0  # notes played as fretted harmonics (setup.fretted_harmonics)
     notes: list[FrettedNote] = field(default_factory=list)  # sorted by bar, beat, string (highest first)
     left_out: list[LeftOutNote] = field(default_factory=list)
     hand: list[HandPosition] = field(default_factory=list)

@@ -69,7 +69,7 @@ export default {
     duration: Number, // seconds
     strings: Array, // open strings' names, low -> high (without the capo)
     capo: Number,
-    notes: Array, // flat: [start_sec, end_sec, string (1 = highest), fret, pitch, bass (0/1), ...]
+    notes: Array, // flat: [start_sec, end_sec, string (1 = highest), fret, pitch, flags (1 bass, 2 harmonic: fret = node, 4 fretted harmonic: touched 12 above), ...]
     left_out: Array, // flat: [start_sec, end_sec, pitch, out of range (0/1), ...]
     hand: Array, // flat per step: [start_sec, position, reach, fretted (0/1), ...]
     shapes: Array, // per step: [barre [fret, from, to] or [], partials [[fret, from, to], ...], held [[string, fret], ...]]
@@ -252,11 +252,11 @@ export default {
           ctx.fillRect(x - 1, y - 5, 2, 10);
           continue;
         }
-        const text = String(notes[i + 3]);
+        const text = notes[i + 5] & 6 ? `<${notes[i + 3]}>` : String(notes[i + 3]);
         const w = ctx.measureText(text).width + 4;
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(x - w / 2, y - 8, w, 16);
-        ctx.fillStyle = "#212121";
+        ctx.fillStyle = notes[i + 5] & 4 ? "#1565c0" : "#212121"; // fretted harmonics in blue
         ctx.fillText(text, x, y + 1);
       }
 
@@ -436,9 +436,11 @@ export default {
           if (start > t + 1e-6 || notes[i + 1] <= t) continue;
           const string = notes[i + 2];
           const fret = notes[i + 3];
+          const harmonic = (notes[i + 5] & 2) > 0; // touched at its node, nothing pressed: rings like an open string
           const played = Math.abs(start - stepStart) < 1e-4;
-          if (!played && fret > 0 && !held.has(`${string}:${fret}`)) continue;
-          if (!sounding.has(string) || played) sounding.set(string, { fret, played });
+          if (!played && fret > 0 && !harmonic && !held.has(`${string}:${fret}`)) continue;
+          const touched = (notes[i + 5] & 4) > 0; // a fretted harmonic: pressed, touched 12 frets above
+          if (!sounding.has(string) || played) sounding.set(string, { fret, played, harmonic, touched });
         }
       }
 
@@ -449,7 +451,7 @@ export default {
         ctx.fillRect(left, Math.round(y(s) - thick / 2), right - left, thick);
         const sound = sounding.get(s);
         if (!sound) continue;
-        const from = sound.fret > 0 ? wire(sound.fret + capo) : wire(capo);
+        const from = sound.fret > 0 && !sound.harmonic ? wire(sound.fret + capo) : wire(capo);
         ctx.save();
         ctx.fillStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
         ctx.globalAlpha = sound.played ? 1 : 0.7;
@@ -471,10 +473,26 @@ export default {
       for (const [string, sound] of sounding) {
         ctx.beginPath();
         ctx.globalAlpha = sound.played ? 1 : 0.75;
-        if (sound.fret > 0) {
+        if (sound.harmonic) { // a diamond on the node's fret wire
+          const x = wire(sound.fret + capo);
+          const yy = y(string);
+          ctx.moveTo(x, yy - 5.5); ctx.lineTo(x + 5.5, yy); ctx.lineTo(x, yy + 5.5); ctx.lineTo(x - 5.5, yy); ctx.closePath();
+          ctx.strokeStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        } else if (sound.fret > 0) {
           ctx.arc(middle(sound.fret + capo), y(string), 4.5, 0, 2 * Math.PI);
           ctx.fillStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
           ctx.fill();
+          if (sound.touched && sound.fret + 12 + capo <= maxFret) { // the touch point: a diamond on the wire 12 frets up
+            const x = wire(sound.fret + 12 + capo);
+            const yy = y(string);
+            ctx.beginPath();
+            ctx.moveTo(x, yy - 5.5); ctx.lineTo(x + 5.5, yy); ctx.lineTo(x, yy + 5.5); ctx.lineTo(x - 5.5, yy); ctx.closePath();
+            ctx.strokeStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
         } else {
           ctx.arc(capo ? wire(capo) - 12 : left - 9, y(string), 3.5, 0, 2 * Math.PI);
           ctx.strokeStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
@@ -541,9 +559,11 @@ export default {
       const i = near ? near.i : ringing;
       if (i === null) return null;
       const fret = notes[i + 3];
-      const where = fret === 0 ? (this.capo ? "open (at the capo)" : "open") : `fret ${fret}`;
+      const harmonic = notes[i + 5] & 2;
+      const where = harmonic ? `natural harmonic at fret ${fret}`
+        : notes[i + 5] & 4 ? `fretted harmonic: fret ${fret}, touched at fret ${fret + 12}` : fret === 0 ? (this.capo ? "open (at the capo)" : "open") : `fret ${fret}`;
       const neck = fret && this.capo ? ` (${fret + this.capo} on the neck)` : "";
-      const voice = notes[i + 5] ? "bass" : "melody";
+      const voice = notes[i + 5] & 1 ? "bass" : "melody";
       return `${noteName(notes[i + 4])}: string ${string}, ${where}${neck} · ${voice}`;
     },
   },

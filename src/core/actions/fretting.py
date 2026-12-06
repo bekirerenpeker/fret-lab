@@ -25,6 +25,8 @@ from core.serialize import class_from_dict, dict_from_class
 from core.sheet_music.notation import VOICE_BASS, ScoreNote, bar_starts, score_notes
 
 
+LEGATO_FLAGS = {"h": 8, "p": 16, "s": 32}  # FrettedNote.legato -> fretting_view's note flags
+ENGINE = 2  # the fretting engine (fingers); older frettings are out of date
 LONE_GAP_SEC = 0.4  # a fretted harmonic needs this much time with no other note starting, before and after
 
 # the sheet music settings that change the notes the fretting works on (score_notes: voices, timing)
@@ -73,6 +75,7 @@ def _inputs_fingerprint(project_folder: str, track_id: str, part_id: str, setup:
             "free_regions": sorted(r.guid for r in regions if region_quantize_settings(r).free_time),
             "preferences": {r.guid: dict_from_class(region_fretting_preferences(r)) for r in regions},
             "harmonics": load_harmonic_marks(project_folder, track_id).enabled,  # the marks are in the part's notes
+            "engine": ENGINE,
         },
     )
 
@@ -242,6 +245,7 @@ def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup,
                     stroke_sure=n.source.stroke_sure,
                     harmonic=out.fret if out.harmonic else None,
                     artificial=out.artificial,
+                    legato=out.legato,
                 )
             )
     hand: list[HandPosition] = []
@@ -249,7 +253,8 @@ def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup,
         bar, beat = bar_beat(notes[step.first_note].start)
         hand.append(
             HandPosition(
-                bar, beat, step.position, step.reach, step.fretted, step.barre, step.partials, step.held
+                bar, beat, step.position, step.reach, step.fretted, step.barre, step.partials, step.held,
+                step.fingers,
             )
         )
         bars[bar].stretches += step.big_stretch
@@ -283,11 +288,12 @@ def fretting_view(fretting: Fretting, rhythm: Rhythm) -> dict[str, list]:
 
     A note sounds until its string is played again or its real end (whichever is first), like on a guitar:
     - notes: [start_sec, end_sec, string, fret, pitch, flags, ...] (end = where it stops sounding; flags: 1 =
-      bass, 2 = a natural harmonic, fret = its node; 4 = a fretted harmonic, touched 12 frets above fret)
+      bass, 2 = a natural harmonic, fret = its node; 4 = a fretted harmonic, touched 12 frets above fret; 8 / 16
+      / 32 = reached from the note before on its string by a hammer-on / pull-off / slide)
     - synth: [start_sec, end_sec, pitch, velocity, ...]
     - left_out: [start_sec, end_sec, pitch, out of range (0/1), ...]
     - hand: [start_sec, position, reach, fretted (0/1), ...] per step
-    - shapes: [[barre, partials, held], ...] per step (as in HandPosition), for the fretboard
+    - shapes: [[barre, partials, held, fingers], ...] per step (as in HandPosition), for the fretboard
     - problems: [start_sec, end_sec, left_out, stretches, jumps, ...] for the bars that have any
     - strokes: [start_sec, 1 down / -1 up, from the audio (0/1), ...] per strum
     """
@@ -307,7 +313,12 @@ def fretting_view(fretting: Fretting, rhythm: Rhythm) -> dict[str, list]:
     stroked: set[Fraction] = set()
     for note, start, end in zip(fretting.notes, starts, ends):
         a, b = round(grid.to_sec(start), 4), round(grid.to_sec(end), 4)
-        flags = int(note.voice == VOICE_BASS) | (2 if note.harmonic is not None else 0) | (4 if note.artificial else 0)
+        flags = (
+            int(note.voice == VOICE_BASS)
+            | (2 if note.harmonic is not None else 0)
+            | (4 if note.artificial else 0)
+            | LEGATO_FLAGS.get(note.legato or "", 0)
+        )
         notes += [a, b, note.string, note.fret, note.pitch, flags]
         synth += [a, b, note.pitch, note.velocity]
         if note.stroke and start not in stroked:
@@ -326,7 +337,7 @@ def fretting_view(fretting: Fretting, rhythm: Rhythm) -> dict[str, list]:
     shapes: list[list] = []
     for h in fretting.hand:
         hand += [round(grid.to_sec(grid.position(h.bar, h.beat)), 4), h.position, h.reach, int(h.fretted)]
-        shapes.append([h.barre, h.partials, h.held])
+        shapes.append([h.barre, h.partials, h.held, h.fingers])
     problems: list[float] = []
     for bar in fretting.bars:
         if bar.left_out or bar.stretches or bar.jumps:

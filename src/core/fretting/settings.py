@@ -94,6 +94,21 @@ class FrettingPreferences:
             ),
         ),
     )
+    use_legato: float = field(
+        default=50.0,
+        metadata=ui(
+            "Use legato",
+            min=0,
+            max=100,
+            step=5,
+            help=(
+                "Hammer-ons, pull-offs and slides between two single notes in a row on one string (the first "
+                "ringing up to the second). 0: every note picked. Higher: used more, also for slower notes "
+                "(at 50 for notes up to 0.25 s apart; at 100 whenever it fits), and fingerings that allow "
+                "them are preferred."
+            ),
+        ),
+    )
     let_ring: float = field(
         default=50.0,
         metadata=ui(

@@ -60,7 +60,7 @@ exact list and ranges are settled while tuning the weights in phase 1):
 A step uses the preferences of its notes' region (like quantize). Changing them doesn't recalculate:
 the out-of-date notice appears (section 8).
 
-## 5. The algorithm (core)
+## 5. The algorithm (core) — replaced by the finger-based engine, see FRETTING_V2_PLAN.md
 
 1. **Notes**: `notation.py` gets a public `score_notes(quantized, settings, free_regions)`: the notes it
    writes (free-time rounded, merged), each with its voice (bass / melody; piano staff: lower / upper;

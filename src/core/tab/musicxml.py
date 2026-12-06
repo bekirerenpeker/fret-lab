@@ -7,7 +7,7 @@ from music21 import pitch
 
 from core.fretting.settings import FrettingSetup
 from core.fretting.tunings import parse_note
-from core.sheet_music.notation import HARMONIC_FRETTED, HARMONIC_NATURAL, TAB_MARK
+from core.sheet_music.notation import HARMONIC_FRETTED, HARMONIC_NATURAL, LEGATO_MARK, TAB_MARK
 
 # the <attributes> children that come before <staff-details> (MusicXML order)
 _BEFORE_STAFF_DETAILS = {"footnote", "level", "divisions", "key", "time", "staves", "part-symbol", "instruments", "clef"}
@@ -17,11 +17,24 @@ def finish_tab_xml(xml: bytes, setup: FrettingSetup) -> bytes:
     """The string / fret marks (TAB_MARK fingerings) -> <technical><string>/<fret>, with harmonics before them:
     natural ones <harmonic><natural/></harmonic> (alphaTab draws <fret> as the node and plays the harmonic's
     pitch), fretted ones <harmonic><artificial/><base-pitch/></harmonic> plus a chord note an octave up marked
-    <touching-pitch/> (alphaTab plays the fret an octave up). The instrument (number of lines, the tuning of
+    <touching-pitch/> (alphaTab plays the fret an octave up). Hammer-ons / pull-offs / slides -> <hammer-on> /
+    <pull-off> in <technical>, <slide> in <notations>: start on the note before on the string, stop on the
+    note itself. The instrument (number of lines, the tuning of
     every string, the capo) -> <staff-details> in the first bar."""
     start = xml.index(b"<score-partwise")
     head = xml[:start]  # the XML declaration and the DOCTYPE (ElementTree drops them)
     root = ET.fromstring(xml[start:])
+
+    legato: dict[int, str] = {}  # id(<note>) -> "h" / "p" / "s"
+    for note in root.iter("note"):
+        technical = note.find("notations/technical")
+        if technical is None:
+            continue
+        for mark in technical.findall("fingering"):
+            if (mark.text or "").startswith(TAB_MARK):
+                kind = next((f[1:] for f in mark.text.split(":")[3:] if f.startswith(LEGATO_MARK)), None)
+                if kind:
+                    legato[id(note)] = kind
 
     for technical in root.iter("technical"):
         for i, mark in reversed(list(enumerate(technical))):
@@ -48,6 +61,7 @@ def finish_tab_xml(xml: bytes, setup: FrettingSetup) -> bytes:
 
     for part in root.iter("part"):
         _fill_tied(part)
+        _add_legato(part, legato)
         _add_touching_notes(part)
         measure = part.find("measure")
         if measure is None:
@@ -94,6 +108,33 @@ def _fill_tied(part: ET.Element) -> None:
                 ET.SubElement(ET.SubElement(technical, "harmonic"), "natural")
             ET.SubElement(technical, "string").text = string_text
             ET.SubElement(technical, "fret").text = fret_text
+
+
+def _add_legato(part: ET.Element, legato: dict[int, str]) -> None:
+    """The hammer-ons / pull-offs / slides (legato: id(<note>) -> kind): a start mark on the note before on the
+    same string (in its voice; the last piece if tied), a stop mark on the note."""
+    last: dict[tuple, ET.Element] = {}  # (voice, string) -> the latest note there
+    number = 0
+    for note in part.iter("note"):
+        string = note.findtext("notations/technical/string")
+        if string is None:
+            continue
+        spot = (note.findtext("voice"), string)
+        kind = legato.get(id(note))
+        before = last.get(spot)
+        last[spot] = note
+        if kind is None or before is None:
+            continue
+        number = number % 6 + 1
+        for target, type_ in ((before, "start"), (note, "stop")):
+            notations = target.find("notations")
+            if kind == "s":
+                ET.SubElement(notations, "slide", type=type_, number=str(number), attrib={"line-type": "solid"})
+            else:
+                tag = "hammer-on" if kind == "h" else "pull-off"
+                mark = ET.SubElement(notations.find("technical"), tag, type=type_, number=str(number))
+                if type_ == "start":
+                    mark.text = "H" if kind == "h" else "P"
 
 
 def _add_touching_notes(part: ET.Element) -> None:

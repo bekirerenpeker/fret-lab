@@ -23,6 +23,7 @@ class FrettedNote:
     stroke_sure: bool = False  # ... from the audio (not the pendulum rule)
     harmonic: int | None = None  # a natural harmonic at this node (= fret, from the capo); None = a normal note
     artificial: bool = False  # a fretted harmonic: fret pressed (an octave below pitch), touched 12 frets above
+    legato: str | None = None  # reached from the note before on its string: "h" hammer-on, "p" pull-off, "s" slide
 
 
 @dataclass
@@ -52,6 +53,7 @@ class HandPosition:
     barre: list[int] = field(default_factory=list)  # [fret, 1, last string]: the index finger from the top
     partials: list[list[int]] = field(default_factory=list)  # [[fret, from, to], ...]: one finger, adjacent strings
     held: list[list[int]] = field(default_factory=list)  # [[string, fret], ...]: every string the shape presses
+    fingers: list[list[int]] = field(default_factory=list)  # [[finger 1-4, fret, from string, to string], ...]
 
 
 @dataclass

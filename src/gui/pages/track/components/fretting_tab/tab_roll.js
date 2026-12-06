@@ -2,8 +2,8 @@
 // its fret number at its start on its string + a faint bar for how long it sounds, a hand-position lane
 // below the strings, notes that were left out as red marks in a strip above them. Hover a note for what it is.
 // Above it a fretboard: the hand at the current time (the playhead) as the fretting thinks it is: the hand's
-// frets shaded, the pressed frets as dots (held ones fainter), barres / partial barres as bars, the strings
-// sounding in color (just played brighter than still ringing).
+// frets shaded, the pressed frets as dots with the finger pressing them (held ones fainter), barres / partial
+// barres as bars, the strings sounding in color (just played brighter than still ringing).
 // Lives inside an AudioView (audio_view.js) and follows its "viewchange" event like the piano roll, lining
 // up with the waveform canvases below it (measured).
 const LEFT_STRIP = 14; // px above the strings: left-out notes
@@ -69,10 +69,12 @@ export default {
     duration: Number, // seconds
     strings: Array, // open strings' names, low -> high (without the capo)
     capo: Number,
-    notes: Array, // flat: [start_sec, end_sec, string (1 = highest), fret, pitch, flags (1 bass, 2 harmonic: fret = node, 4 fretted harmonic: touched 12 above), ...]
+    notes: Array, // flat: [start_sec, end_sec, string (1 = highest), fret, pitch, flags (1 bass, 2 harmonic: fret = node, 4 fretted harmonic: touched 12 above,
+    //               8 / 16 / 32 hammer-on / pull-off / slide from the note before on its string), ...]
     left_out: Array, // flat: [start_sec, end_sec, pitch, out of range (0/1), ...]
     hand: Array, // flat per step: [start_sec, position, reach, fretted (0/1), ...]
-    shapes: Array, // per step: [barre [fret, from, to] or [], partials [[fret, from, to], ...], held [[string, fret], ...]]
+    shapes: Array, // per step: [barre [fret, from, to] or [], partials [[fret, from, to], ...], held [[string, fret], ...],
+    //                            fingers [[finger 1-4, fret, from string, to string], ...]]
     max_fret: Number, // the highest fret on the neck (not counted from the capo)
     strokes: Array, // flat: [start_sec, 1 down / -1 up, from the audio (0/1), ...]: arrows in the top strip
   },
@@ -260,6 +262,20 @@ export default {
         ctx.fillText(text, x, y + 1);
       }
 
+      // hammer-ons, pull-offs, slides: "h" / "p" / "/" / "\" between the two notes, just above their string
+      if (numbers) {
+        ctx.font = "italic bold 11px sans-serif";
+        ctx.fillStyle = "#6a1b9a";
+        for (let i = 0; i < notes.length; i += 6) {
+          const kind = notes[i + 5] & 56;
+          if (!kind || notes[i] < tFirst - 1 || notes[i] > tLast + 1) continue;
+          const j = this.noteBefore(i);
+          if (j === null) continue;
+          const mark = kind & 8 ? "h" : kind & 16 ? "p" : notes[i + 3] > notes[j + 3] ? "/" : "\\";
+          ctx.fillText(mark, (toX(notes[j]) + toX(notes[i])) / 2, this.laneY(notes[i + 2]) - 8);
+        }
+      }
+
       // stroke directions: arrows in the strip above the strings, just right of the strum (faint: pendulum rule)
       const strokes = this.strokes || [];
       let lastX = -Infinity;
@@ -409,7 +425,23 @@ export default {
       const t = this.viewTime;
       const index = this.stepAt(t);
       const hand = this.hand || [];
-      const shape = (this.shapes || [])[index] || [[], [], []];
+      const shape = (this.shapes || [])[index] || [[], [], [], []];
+      const fingerOn = new Map(); // "string:fret" -> the finger pressing it
+      for (const [finger, fret, from, to] of shape[3] || []) {
+        for (let s = from; s <= to; s++) if (!fingerOn.has(`${s}:${fret}`)) fingerOn.set(`${s}:${fret}`, finger);
+      }
+      const fingerLabel = (string, fret, x, yy, color) => {
+        const finger = fingerOn.get(`${string}:${fret}`);
+        if (!finger) return;
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.font = "bold 8px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = color;
+        ctx.fillText(String(finger), x, yy + 0.5);
+        ctx.restore();
+      };
       const stepStart = index >= 0 ? hand[index * 4] : Infinity;
       if (index >= 0 && hand[index * 4 + 3]) { // the hand: from the index finger's fret to the highest it reaches
         const a = wire(hand[index * 4 + 1] + capo - 1);
@@ -466,7 +498,10 @@ export default {
         this.roundRect(ctx, middle(fret + capo) - w / 2, y(from) - w / 2 - 1, w, y(to) - y(from) + w + 2, w / 2);
       };
       const barre = shape[0] || [];
-      if (barre.length === 3) bar(barre[0], barre[1], barre[2], 12, "rgba(55, 71, 79, 0.55)");
+      if (barre.length === 3) {
+        bar(barre[0], barre[1], barre[2], 12, "rgba(55, 71, 79, 0.55)");
+        fingerLabel(barre[1], barre[0], middle(barre[0] + capo), y(barre[1]), "white");
+      }
       for (const p of shape[1] || []) bar(p[0], p[1], p[2], 9, "rgba(55, 71, 79, 0.4)");
 
       // pressed frets: dots (just played solid, ringing from before fainter); open strings: a ring at the nut
@@ -481,9 +516,10 @@ export default {
           ctx.lineWidth = 2;
           ctx.stroke();
         } else if (sound.fret > 0) {
-          ctx.arc(middle(sound.fret + capo), y(string), 4.5, 0, 2 * Math.PI);
+          ctx.arc(middle(sound.fret + capo), y(string), 5.5, 0, 2 * Math.PI);
           ctx.fillStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
           ctx.fill();
+          fingerLabel(string, sound.fret, middle(sound.fret + capo), y(string), "white");
           if (sound.touched && sound.fret + 12 + capo <= maxFret) { // the touch point: a diamond on the wire 12 frets up
             const x = wire(sound.fret + 12 + capo);
             const yy = y(string);
@@ -507,9 +543,10 @@ export default {
         if (sounding.has(string)) continue;
         if (barre.length === 3 && fret === barre[0] && string >= barre[1] && string <= barre[2]) continue;
         ctx.beginPath();
-        ctx.arc(middle(fret + capo), y(string), 4, 0, 2 * Math.PI);
+        ctx.arc(middle(fret + capo), y(string), 5.5, 0, 2 * Math.PI);
         ctx.fillStyle = "rgba(30, 136, 229, 0.35)";
         ctx.fill();
+        fingerLabel(string, fret, middle(fret + capo), y(string), "#0d47a1");
       }
     },
     roundRect(ctx, x, y, w, h, r) {
@@ -544,6 +581,11 @@ export default {
       const why = leftOut[i + 3] ? "out of range of the strings / frets" : "didn't fit the hand with the others";
       return `Left out: ${noteName(leftOut[i + 2])} (${why})`;
     },
+    noteBefore(i) { // the note played before notes[i] on its string (index into notes), or null
+      const notes = this.notes || [];
+      for (let j = i - 6; j >= 0; j -= 6) if (notes[j + 2] === notes[i + 2] && notes[j] < notes[i]) return j;
+      return null;
+    },
     noteAt(mx, my, t, toX) { // t: seconds under the mouse
       const string = Math.floor((my - LEFT_STRIP) / STRING_LANE) + 1;
       if (string < 1 || string > this.count) return null;
@@ -564,7 +606,11 @@ export default {
         : notes[i + 5] & 4 ? `fretted harmonic: fret ${fret}, touched at fret ${fret + 12}` : fret === 0 ? (this.capo ? "open (at the capo)" : "open") : `fret ${fret}`;
       const neck = fret && this.capo ? ` (${fret + this.capo} on the neck)` : "";
       const voice = notes[i + 5] & 1 ? "bass" : "melody";
-      return `${noteName(notes[i + 4])}: string ${string}, ${where}${neck} · ${voice}`;
+      const kind = notes[i + 5] & 56;
+      const before = kind ? this.noteBefore(i) : null;
+      const legato = before === null ? ""
+        : ` · ${kind & 8 ? "hammer-on" : kind & 16 ? "pull-off" : "slide"} from ${notes[before + 3]}`;
+      return `${noteName(notes[i + 4])}: string ${string}, ${where}${neck} · ${voice}${legato}`;
     },
   },
 };

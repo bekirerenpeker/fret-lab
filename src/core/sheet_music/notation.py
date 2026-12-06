@@ -34,12 +34,14 @@ from core.sheet_music.settings import AUTO, SheetMusicSettings
 DEFAULT_TEMPO = 120  # if the rhythm can't tell
 
 # a note's string and fret travel through music21 as a fingering with this text ("tab:<string>:<fret>", plus
-# ":h" for a natural harmonic, fret = its node; ":a" for a fretted harmonic, written at the fretted pitch):
+# ":h" for a natural harmonic, fret = its node; ":a" for a fretted harmonic, written at the fretted pitch; ":lh" /
+# ":lp" / ":ls" for a hammer-on / pull-off / slide from the note before on its string):
 # music21 only writes per-note fingerings inside chords (not strings / frets); core/tab/musicxml.py turns
 # them into <string> / <fret> after the export
 TAB_MARK = "tab:"
 HARMONIC_NATURAL = "h"
 HARMONIC_FRETTED = "a"
+LEGATO_MARK = "l"  # + "h" / "p" / "s": reached from the note before on its string (FrettedNote.legato)
 
 
 VOICE_MELODY = "melody"  # guitar staff: the upper voice (or the only one); piano: the upper staff
@@ -66,7 +68,7 @@ class _Event:
     length: Fraction
     pitches: list[int]
     velocity: float
-    frets: list[tuple[int, int, str]] | None = None  # (string, fret, HARMONIC_* or "") per pitch, tabs only
+    frets: list[tuple[int, int, str, str]] | None = None  # (string, fret, HARMONIC_* or "", legato or "") per pitch, tabs only
     stroke: str | None = None  # "down" / "up": a strum's stroke direction
 
 
@@ -89,7 +91,7 @@ def build_score(
         raise ValueError("There are no quantized bars")
     beat_ql = settings.beat_ql()
     bar_start = bar_starts(quantized)
-    frets: dict[tuple[Fraction, int], tuple[int, int, str]] | None = None
+    frets: dict[tuple[Fraction, int], tuple[int, int, str, str]] | None = None
     if fretting is not None:
         frets = {}
         notes = []
@@ -99,7 +101,7 @@ def build_score(
             start = bar_start[f.bar] + f.beat
             kind = HARMONIC_NATURAL if f.harmonic is not None else HARMONIC_FRETTED if f.artificial else ""
             pitch = f.pitch - 12 if f.artificial else f.pitch  # a fretted harmonic: written where it is fretted
-            frets[(start, pitch)] = (f.string, f.fret, kind)
+            frets[(start, pitch)] = (f.string, f.fret, kind, f.legato or "")
             source = QuantizedNote(f.bar, f.beat, f.length, pitch, f.velocity, f.region, f.stroke, f.stroke_sure)
             notes.append(ScoreNote(start, f.length, pitch, f.velocity, VOICE_MELODY, source))
         notes.sort(key=lambda n: (n.start, n.pitch))
@@ -230,11 +232,11 @@ def _round(value: Fraction, step: Fraction) -> Fraction:
 
 
 def _events(
-    notes: list[ScoreNote], beat_ql: Fraction, frets: dict[tuple[Fraction, int], tuple[int, int, str]] | None = None
+    notes: list[ScoreNote], beat_ql: Fraction, frets: dict[tuple[Fraction, int], tuple[int, int, str, str]] | None = None
 ) -> list[_Event]:
     """One voice's notes -> chords / notes in quarter notes. Notes starting together are one chord; it
     lasts as long as its longest note, but stops where the voice's next note starts. frets: (start, pitch)
-    -> (string, fret, harmonic kind), for a tab."""
+    -> (string, fret, harmonic kind, legato), for a tab."""
     by_start: dict[Fraction, list[ScoreNote]] = defaultdict(list)
     for n in notes:
         by_start[n.start].append(n)
@@ -385,8 +387,10 @@ def _fill_voice(target: stream.Stream, pieces, bar_length: Fraction, spell, stem
         else:
             element = chord.Chord([spell(p) for p in event.pitches], quarterLength=_ql(length))
         element.volume.velocity = max(1, min(127, round(event.velocity * 127)))
-        for string, fret, harmonic in event.frets or ():  # in pitch order, as the chord's notes
+        for string, fret, harmonic, legato in event.frets or ():  # in pitch order, as the chord's notes
             mark = f"{TAB_MARK}{string}:{fret}" + (f":{harmonic}" if harmonic else "")
+            if legato and kind in (None, "start"):  # on its first piece only
+                mark += f":{LEGATO_MARK}{legato}"
             element.articulations.append(articulations.Fingering(mark))
         if event.stroke and len(event.pitches) > 1 and kind in (None, "start"):  # alphaTab: a pick stroke mark
             element.articulations.append(articulations.DownBow() if event.stroke == "down" else articulations.UpBow())

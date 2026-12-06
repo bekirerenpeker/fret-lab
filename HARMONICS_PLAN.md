@@ -29,7 +29,7 @@ A natural harmonic at node fret `n` (counted from the capo) on a string sounds a
 | 5, 24 | 4th | +24 (two octaves) |
 | 4, 9, 16 | 5th | +28 (two octaves + major third, ~14 cents flat) |
 
-- Offered nodes: 12, 7, 5, 19, 24, 4, 9, 16. Default on: **5, 7, 12**. A node is only offered when
+- Offered nodes (listed by fret): 4, 5, 7, 9, 12, 16, 19, 24. Default on: **5, 7, 12**. A node is only offered when
   `capo + node <= max_fret`.
 - Same pitch from two nodes (7 and 19, 5 and 24): the lower node.
 
@@ -37,7 +37,7 @@ A natural harmonic at node fret `n` (counted from the capo) on a string sounds a
 
 - Hover a note in the piano roll, press **H**: marked as a harmonic; again: unmarked. Marked notes have a
   bright yellow frame with a dark rim.
-- The sidebar's **Harmonics** row: how many notes are marked and a switch (off by default). Off: the marks
+- The sidebar's **Harmonics** row: how many notes are marked and a switch (on by default). Off: the marks
   are kept and shown, but the fretting plays every note normally.
 - Saved in `tracks/<id>/quantize_harmonics.json`: `{"enabled": bool, "notes": ["<ms>|<pitch>", ...]}`, keyed
   by the found note (notes.json) nearest the quantized note (same pitch, within 0.15 s), so the marks survive

@@ -102,10 +102,10 @@ class FrettingPreferences:
             max=100,
             step=5,
             help=(
-                "Hammer-ons, pull-offs and slides between two single notes in a row on one string (the first "
-                "ringing up to the second). 0: every note picked. Higher: used more, also for slower notes "
-                "(at 50 for notes up to 0.25 s apart; at 100 whenever it fits), and fingerings that allow "
-                "them are preferred."
+                "Hammer-ons and pull-offs between two single notes in a row on one string (the first ringing "
+                "up to the second), and slides of a shape of 2+ fretted notes moving along the neck together. "
+                "0: every note picked. Higher: used more, also for slower notes (at 50 for notes up to 0.25 s "
+                "apart, at 100 up to 0.5 s), and fingerings that allow them are preferred."
             ),
         ),
     )

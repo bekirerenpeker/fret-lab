@@ -26,7 +26,7 @@ from core.sheet_music.notation import VOICE_BASS, ScoreNote, bar_starts, score_n
 
 
 LEGATO_FLAGS = {"h": 8, "p": 16, "s": 32}  # FrettedNote.legato -> fretting_view's note flags
-ENGINE = 2  # the fretting engine (fingers); older frettings are out of date
+ENGINE = 3  # the fretting engine (fingers; shape slides); older frettings are out of date
 LONE_GAP_SEC = 0.4  # a fretted harmonic needs this much time with no other note starting, before and after
 
 # the sheet music settings that change the notes the fretting works on (score_notes: voices, timing)

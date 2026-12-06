@@ -85,17 +85,19 @@ On top:
 
 ## 5. Legato and slides
 
-The fretting decides a passage is easiest played with them; nothing is detected in the audio. Only for
-**two single notes in a row on the same string**, the second starting when the first ends (no rest between),
-both melody (or both bass), within reach:
-- **Hammer-on** (up): the finger on the first note stays, a higher finger lands on the second.
-- **Pull-off** (down): the finger on the second note (or the open string) is already there, the first lifts.
-- **Slide**: the same finger moves from the first fret to the second (up to ~5 frets).
+The fretting decides a passage is easiest played with them; nothing is detected in the audio. Only when the
+step starts at most 0.25 s x Use legato / 50 after the one before (0.5 s at 100), the earlier notes still
+ringing:
+- **Hammer-on** (up), two single notes in a row on one string, same voice: the finger on the first note
+  stays, a higher finger lands on the second.
+- **Pull-off** (down), the same but down: the finger on the second note (or the open string) is already
+  there, the first lifts.
+- **Slide**: only a shape of 2+ fretted notes moving along the neck together: the same strings, each with
+  the same finger, all shifted the same way by 1-5 frets, the gaps between them changing by at most 1 fret
+  (5-7 -> 7-9 or 7-10). Single notes don't slide (they were added everywhere and mostly weren't needed).
 
-Each is cheaper than picking the note (a bonus × the new preference **Use legato**, 0 = never, 100 =
-whenever it fits; default 50). The two notes may be at most 0.25 s x Use legato / 50 apart (any at 100), so
-at 50 it is for fast notes. Shifting a pattern across the neck needs no special case: the same fingers on
-the same strings, shifted, are already cheap (section 4); where a single note moves that way, it's a slide.
+Each is cheaper than picking the notes (a bonus x the preference **Use legato**, 0 = never, 100 = more and
+for slower notes; default 50).
 
 `FrettedNote.legato`: `"h"` / `"p"` / `"s"` on the second note (None = picked).
 

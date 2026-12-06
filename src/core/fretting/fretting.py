@@ -74,9 +74,10 @@ RING_EPS = 0.02  # seconds: a note ending this close to the next step doesn't co
 
 # ----- legato (two single notes in a row on one string, the first ringing up to the second) -----
 W_LEGATO = 0.8  # a hammer-on / pull-off / slide instead of picking the note (x use_legato)
-LEGATO_SEC = 0.25  # at most this long between the two notes' starts (x use_legato; any at 100)
+LEGATO_SEC = 0.25  # at most this long between the two steps' starts (x use_legato: 0.5 s at 100)
 LEGATO_GAP = 0.05  # seconds the first note may stop before the second starts
-LEGATO_SLIDE = 5  # frets a slide may go
+LEGATO_SLIDE = 5  # frets a shape may slide
+SLIDE_RESHAPE = 1  # frets the gaps between a sliding shape's notes may change by (5-7 -> 7-10 is still a slide)
 LEGATO_MARKS = {1: "h", 2: "p", 3: "s"}
 
 # ----- problems -----
@@ -568,21 +569,36 @@ def _legato(
     prefs: FrettingPreferences, prev: _Options, prev_kept: np.ndarray, opts: _Options, keep: np.ndarray,
     s_fret: np.ndarray, s_lo: np.ndarray, s_hi: np.ndarray, ring_end: np.ndarray, ring_finger: np.ndarray,
 ) -> np.ndarray:
-    """(A, O): how each option's note can be reached from each kept state's note (0 = picked, 1 hammer-on,
-    2 pull-off, 3 slide). Only for a single note after a single note of the same voice, soon enough, on the
-    same string, the first still ringing, neither a harmonic:
-    - hammer-on (up): the first note open or its finger staying down, another finger lands on the second;
-    - pull-off (down): the second open or its finger already there;
-    - slide: the same finger goes from the first fret to the second (up to LEGATO_SLIDE frets)."""
+    """(A, O): how each option's notes can be reached from each kept state's (0 = picked, 1 hammer-on,
+    2 pull-off, 3 slide). Only when the step starts at most LEGATO_SEC x use_legato after the one before.
+    - hammer-on / pull-off: a single note after a single note of the same voice on the same string, the
+      first still ringing, neither a harmonic. Hammer-on (up): the first note open or its finger staying
+      down, another finger lands on the second. Pull-off (down): the second open or its finger already there.
+    - slide: a shape of 2+ fretted notes moving along the neck: the same strings, each with the same finger,
+      all still ringing, every note shifted the same way by 1..LEGATO_SLIDE frets, the gaps between them
+      changing by at most SLIDE_RESHAPE."""
     count = len(opts.hold)
     out = np.zeros((len(prev_kept), count), dtype=np.int8)
     use = _multiplier(prefs.use_legato)
     members, before = steps[index], steps[index - 1]
-    if use <= 0 or len(members) != 1 or len(before) != 1 or notes[members[0]].voice != notes[before[0]].voice:
-        return out
-    if use < 2 and time - prev_time > LEGATO_SEC * use:
+    if use <= 0 or time - prev_time > LEGATO_SEC * use:
         return out
     rows = np.arange(len(prev_kept))
+    if len(members) == 1 and len(before) == 1:
+        if notes[members[0]].voice == notes[before[0]].voice:
+            _hammer_pull(out, rows, time, prev, prev_kept, opts, keep, s_fret, s_lo, s_hi, ring_end, ring_finger)
+    elif len(members) == len(before) >= 2:
+        _shape_slide(out, rows, time, prev, prev_kept, opts, len(members), ring_end, ring_finger)
+    return out
+
+
+def _hammer_pull(
+    out: np.ndarray, rows: np.ndarray, time: float, prev: _Options, prev_kept: np.ndarray, opts: _Options,
+    keep: np.ndarray, s_fret: np.ndarray, s_lo: np.ndarray, s_hi: np.ndarray, ring_end: np.ndarray,
+    ring_finger: np.ndarray,
+) -> None:
+    """Fills out (A, O) with 1 (hammer-on) / 2 (pull-off) for one note after one note (see _legato)."""
+    count = len(opts.hold)
     ps, pf = prev.strings[prev_kept, 0], prev.frets[prev_kept, 0]  # (A,)
     p_ok = (ps >= 0) & (prev.nodes[prev_kept, 0] == 0) & ~prev.artificial[prev_kept, 0]
     p_ok &= ring_end[rows, np.maximum(ps, 0)] >= time - LEGATO_GAP
@@ -590,7 +606,7 @@ def _legato(
     c_ok = (cs >= 0) & (opts.nodes[:, 0] == 0) & ~opts.artificial[:, 0]
     same = p_ok[:, None] & c_ok[None, :] & (ps[:, None] == cs[None, :]) & (pf[:, None] != cf[None, :])
     if not same.any():
-        return out
+        return
     hp = ring_finger[rows, np.maximum(ps, 0)]  # (A,) the finger on the first note, -1 open
     hn = opts.finger_on[np.arange(count), np.maximum(cs, 0)]  # (O,) the finger on the second, -1 open
     hp_c, hn_c = np.maximum(hp, 0), np.maximum(hn, 0)
@@ -598,18 +614,39 @@ def _legato(
     hammer = same & (cf[None, :] > pf[:, None]) & ((hp < 0)[:, None] | ((hn[None, :] != hp[:, None]) & stays))
     there = (s_fret[:, hn_c] == cf[None, :]) & (s_lo[:, hn_c] <= cs[None, :]) & (cs[None, :] <= s_hi[:, hn_c])
     pull = same & (cf[None, :] < pf[:, None]) & ((cf == 0)[None, :] | ((hn >= 0)[None, :] & there))
-    slide = (
-        same
-        & (pf > 0)[:, None]
-        & (cf > 0)[None, :]
-        & (hp >= 0)[:, None]
-        & (hn[None, :] == hp[:, None])
-        & (np.abs(cf[None, :] - pf[:, None]) <= LEGATO_SLIDE)
-    )
-    out[slide] = 3
     out[pull] = 2
     out[hammer] = 1
-    return out
+
+
+def _shape_slide(
+    out: np.ndarray, rows: np.ndarray, time: float, prev: _Options, prev_kept: np.ndarray, opts: _Options,
+    size: int, ring_end: np.ndarray, ring_finger: np.ndarray,
+) -> None:
+    """Fills out (A, O) with 3 where the whole shape slides (see _legato)."""
+    count = len(opts.hold)
+    ok = np.ones((len(prev_kept), count), dtype=bool)
+    d_min = np.full((len(prev_kept), count), 10**6)
+    d_max = np.full((len(prev_kept), count), -(10**6))
+    for j in range(size):
+        cs, cf = opts.strings[:, j], opts.frets[:, j]  # (O,)
+        ok &= ((cs >= 0) & (cf > 0) & (opts.nodes[:, j] == 0) & ~opts.artificial[:, j])[None, :]
+        matched = np.zeros_like(ok)
+        pf_on = np.zeros(ok.shape, dtype=np.int32)  # the earlier note's fret on this note's string
+        for a in range(size):
+            ps, pf = prev.strings[prev_kept, a], prev.frets[prev_kept, a]  # (A,)
+            p_ok = (ps >= 0) & (pf > 0) & (prev.nodes[prev_kept, a] == 0) & ~prev.artificial[prev_kept, a]
+            p_ok &= ring_end[rows, np.maximum(ps, 0)] >= time - LEGATO_GAP
+            hit = p_ok[:, None] & (ps[:, None] == cs[None, :])
+            matched |= hit
+            pf_on = np.where(hit, pf[:, None], pf_on)
+        hp = ring_finger[rows[:, None], np.maximum(cs, 0)[None, :]]  # (A, O): the finger on the earlier note
+        hn = opts.finger_on[np.arange(count), np.maximum(cs, 0)]  # (O,): the finger on this one
+        ok &= matched & (hp >= 0) & (hp == hn[None, :])
+        d = cf[None, :].astype(np.int32) - pf_on
+        d_min = np.minimum(d_min, d)
+        d_max = np.maximum(d_max, d)
+    one_way = ((d_min > 0) | (d_max < 0)) & (np.maximum(np.abs(d_min), np.abs(d_max)) <= LEGATO_SLIDE)
+    out[ok & one_way & (d_max - d_min <= SLIDE_RESHAPE)] = 3
 
 
 def _shown(fret: np.ndarray, lo: np.ndarray, hi: np.ndarray, n: int, capo: int) -> tuple[list, list, list, list]:

@@ -18,7 +18,7 @@ MATCH_SEC = 0.15  # a quantized note belongs to the found note of its pitch near
 class HarmonicMarks:
     """quantize_harmonics.json."""
 
-    enabled: bool = False  # off: the marks are kept (and shown), but every note is played as a normal note
+    enabled: bool = True  # off: the marks are kept (and shown), but every note is played as a normal note
     notes: list[str] = field(default_factory=list)  # note_key of every marked found note
 
 

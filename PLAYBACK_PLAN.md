@@ -3,7 +3,7 @@
 The shared player (`gui/pages/track/components/audio_tab/audio_view.js`, used by every track tab) gets a live
 SoundFont synth instead of the pre-rendered one, an instrument choice, a speed control that works live for
 the audio track and the synth, and notes you can click to hear.
-Status: **planned.**
+Status: **built** (all 3 phases; spessasynth 4.4.12; the alphaTab fallback is only built if it doesn't run in the app).
 
 Not now: a better time-stretch than the browser's (only matters around 0.5x), the sheet music tab's player
 (alphaTab already has its own; it only gets the same speed choices if it lacks them), a synth for the
@@ -19,7 +19,7 @@ Process page.
   changed notes apply at once, with no render wait.
 - **Speed keeps the pitch**, for both: the synth just plays the notes later; the audio track uses the
   browser's pitch-keeping playback (the same as YouTube's speed control).
-- **Offline.** Everything ships with the app (the SoundFont we already have: alphaTab's `sonivox.sf2`).
+- **Offline.** Everything ships with the app (the GeneralUser GS SoundFont in `gui/static/soundfont`, ~30 MB; it replaced alphaTab's tiny `sonivox.sf2` for better instruments).
 
 ## 2. The synth
 
@@ -74,8 +74,8 @@ Process page.
 
 ## 7. Phases
 
-1. **Synth engine**: vendor the library, check it with `sonivox.sf2` in WebView2, the live synth replacing
+1. **Synth engine** (built): vendor the library, check it with `sonivox.sf2` in WebView2, the live synth replacing
    the rendered one in the Notes, Quantized and Fretting tabs; the instrument picker.
-2. **Audio + speed + sync**: the audio track through the audio element, the speed control, the playhead from
+2. **Audio + speed + sync** (built): the audio track through the audio element, the speed control, the playhead from
    the playing source, the live metronome.
-3. **Click to hear**: in the three rolls, with the note lit up and its name shown while it sounds.
+3. **Click to hear** (built): in the three rolls, with the note lit up and its name shown while it sounds.

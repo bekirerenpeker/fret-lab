@@ -86,7 +86,7 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
             ui.label("Harmonics").classes("text-sm font-bold")
             ui.label(
                 "Notes marked as harmonics in the Quantized tab (with harmonics on there) are played as natural "
-                "harmonics at these nodes, written <12>. <12>, <7>, <5> are preferred; the others are used only "
+                "harmonics at these nodes, written <12>. <5>, <7>, <12> are preferred; the others are used only "
                 "where nothing else works."
             ).classes("text-xs text-grey-7")
             with ui.row().classes("w-full items-center gap-1"):

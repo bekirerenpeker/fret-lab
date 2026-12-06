@@ -6,7 +6,7 @@ A natural harmonic at node fret n (counted from the capo) sounds above the open 
 
 # node (from the capo) -> semitones above the open string it sounds at
 OFFSETS = {12: 12, 7: 19, 19: 19, 5: 24, 24: 24, 4: 28, 9: 28, 16: 28}
-OFFERED_NODES = [12, 7, 5, 19, 24, 4, 9, 16]  # in the order the dialog lists them
+OFFERED_NODES = [4, 5, 7, 9, 12, 16, 19, 24]  # by fret, as the dialog lists them
 DEFAULT_NODES = [12, 7, 5]
 
 

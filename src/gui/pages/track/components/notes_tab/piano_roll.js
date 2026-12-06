@@ -3,6 +3,8 @@
 // waveforms do, so it pans / zooms with them without a round trip to Python.
 // Its time area lines up exactly with the waveform canvases below it (measured), and the
 // strip left of it (where the lanes have their mute buttons) shows the keys.
+// Right-click a note to hear it (or keep the right button down and move over notes): it lights up with its
+// name next to it while it sounds.
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]); // pitch classes of the black keys (C = 0)
 const MIN_SPAN = 12; // show at least an octave
 const MARGIN = 2; // extra semitones above / below the notes found
@@ -11,6 +13,25 @@ const PITCH_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#",
 const STROKE_MIN_PX = 6; // closer together than this: no stroke arrows (zoomed too far out)
 const HARMONIC_EDGE = "#ffea00"; // notes marked as harmonics: a bright yellow frame (with a dark rim around it)
 const HARMONIC_RIM = "#212121";
+const LIT_COLOR = "#00c853"; // a clicked note while it sounds
+const LIT_FADE_MS = 300; // fades out over its last this many ms
+const HIT_PX = 6; // a press / sweep hits the closest note within this distance of the mouse
+
+// a clicked note's name: a dark box with white text, its bottom left at (x, y), kept inside the canvas
+function litLabel(ctx, text, x, y, width) {
+  ctx.font = "bold 11px sans-serif";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  const w = ctx.measureText(text).width + 10;
+  const bx = Math.min(Math.max(0, x), width - w);
+  const by = Math.max(0, y - 18);
+  ctx.fillStyle = "rgba(33, 33, 33, 0.92)";
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(bx, by, w, 16, 4); else ctx.rect(bx, by, w, 16);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(text, bx + 5, by + 8.5);
+}
 
 // a stroke direction arrow: a stem from y0 to y1 with the head at the end it points to (down = towards y1)
 function strokeArrow(ctx, x, y0, y1, down, sure) {
@@ -55,7 +76,7 @@ export default {
     return { viewTime: 0, viewZoom: 1, viewSegments: [], hovered: null, marks: [] };
   },
   watch: {
-    notes() { this.fitPitchRange(); this.draw(); },
+    notes() { this.lit = []; this.fitPitchRange(); this.draw(); },
     harmonics: { handler(value) { this.marks = [...(value || [])]; this.draw(); }, immediate: true },
     noteInstruments() { this.draw(); },
     strokes() { this.draw(); },
@@ -94,14 +115,72 @@ export default {
       this.$emit("toggle_harmonic", { start: this.notes[i], pitch: this.notes[i + 2] });
     };
     window.addEventListener("keydown", this.onKeyDown);
+    this.lit = []; // clicked notes sounding now: [{i, until (ms, performance.now)}]
+    this.onRollPress = (e) => {
+      if (this.playAt(e.detail.clientX, e.detail.clientY, true)) e.detail.hit = true;
+    };
+    this.onRollSweep = (e) => this.playAt(e.detail.clientX, e.detail.clientY, false);
+    this.$el.addEventListener("rollpress", this.onRollPress);
+    this.$el.addEventListener("rollsweep", this.onRollSweep);
     this.draw();
   },
   unmounted() {
     window.removeEventListener("keydown", this.onKeyDown);
+    this.$el.removeEventListener("rollpress", this.onRollPress);
+    this.$el.removeEventListener("rollsweep", this.onRollSweep);
+    cancelAnimationFrame(this.litFrame);
     this.resizeObserver.disconnect();
     if (this.host) this.host.removeEventListener("viewchange", this.onView);
   },
   methods: {
+    // the note closest to a screen point within HIT_PX of its bar (index into notes), or null
+    noteNear(clientX, clientY) {
+      const l = this.layout;
+      if (!l) return null;
+      const rect = this.$refs.canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+      if (x < l.x0 || x > l.x0 + l.areaWidth) return null;
+      const notes = this.notes || [];
+      const tFrom = l.start + (x - l.x0 - HIT_PX) * l.secPerPx;
+      const tTo = l.start + (x - l.x0 + HIT_PX) * l.secPerPx;
+      let best = null;
+      let bestD = HIT_PX;
+      for (let i = 0; i < notes.length; i += 4) {
+        if (notes[i + 1] < tFrom || notes[i] > tTo) continue;
+        const x1 = l.x0 + (notes[i] - l.start) / l.secPerPx;
+        const x2 = x1 + Math.max(2, (notes[i + 1] - notes[i]) / l.secPerPx - 1);
+        const y1 = (l.hi - notes[i + 2]) * l.rowHeight + (l.rowHeight - l.barHeight) / 2;
+        const y2 = y1 + l.barHeight;
+        const d = Math.hypot(Math.max(x1 - x, 0, x - x2), Math.max(y1 - y, 0, y - y2));
+        if (d <= bestD) { best = i; bestD = d; }
+      }
+      return best;
+    },
+    // play the note near a screen point and light it up while it sounds; a sweep (again = false) skips a
+    // note that is still sounding from before. Returns whether a note was played.
+    playAt(clientX, clientY, again) {
+      const i = this.noteNear(clientX, clientY);
+      if (i === null || !this.host) return false;
+      if (!again && this.lit.some((l) => l.i === i && l.until > performance.now())) return false;
+      const notes = this.notes;
+      const seconds = notes[i + 1] - notes[i];
+      this.host.dispatchEvent(new CustomEvent("playnote", { detail: { pitch: notes[i + 2], seconds, velocity: notes[i + 3] } }));
+      const speed = (this.host.audioView && this.host.audioView.speed) || 1;
+      const ms = (Math.max(0.1, Math.min(seconds, 2)) / speed) * 1000;
+      this.lit = this.lit.filter((l) => l.i !== i);
+      this.lit.push({ i, until: performance.now() + ms });
+      this.animateLit();
+      return true;
+    },
+    // redraw every frame while a clicked note is lit (it fades out at the end)
+    animateLit() {
+      cancelAnimationFrame(this.litFrame);
+      const now = performance.now();
+      this.lit = this.lit.filter((l) => l.until > now);
+      this.draw();
+      if (this.lit.length) this.litFrame = requestAnimationFrame(() => this.animateLit());
+    },
     // the note under the mouse (kept for H); tooltip: its name with its instrument (when instruments are
     // given) and whether it is marked as a harmonic
     hover(event) {
@@ -221,7 +300,8 @@ export default {
       const start = this.viewTime - visible / 2; // seconds at the left edge (can be < 0)
       const secPerPx = visible / areaWidth;
       const toX = (t) => x0 + (t - start) / secPerPx;
-      this.layout = { x0, areaWidth, start, secPerPx, rowHeight, hi }; // for hover
+      const barHeight = Math.max(1, rowHeight - 2);
+      this.layout = { x0, areaWidth, start, secPerPx, rowHeight, hi, barHeight }; // for hover / clicks
 
       // rows: black-key rows a bit darker, a line under every B (octave border)
       for (let p = lo; p <= hi; p++) {
@@ -258,7 +338,6 @@ export default {
       const notes = this.notes || [];
       const tFirst = start;
       const tLast = start + visible;
-      const barHeight = Math.max(1, rowHeight - 2);
       for (let i = 0; i < notes.length; i += 4) {
         const s = notes[i];
         const e = notes[i + 1];
@@ -298,6 +377,28 @@ export default {
       // playhead: the current time is always at the center
       ctx.fillStyle = "#e53935";
       ctx.fillRect(Math.round(x0 + areaWidth / 2), 0, 2, height);
+
+      // clicked notes sounding now: a glowing outline + their name
+      const now = performance.now();
+      for (const { i, until } of this.lit || []) {
+        if (i + 3 >= notes.length) continue;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, (until - now) / LIT_FADE_MS);
+        const x = toX(notes[i]);
+        const w = Math.max(2, (notes[i + 1] - notes[i]) / secPerPx - 1);
+        const y = rowY(notes[i + 2]) + (rowHeight - barHeight) / 2;
+        ctx.shadowColor = LIT_COLOR;
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = LIT_COLOR;
+        ctx.fillRect(x, y, w, barHeight);
+        ctx.shadowBlur = 0;
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#ffffff";
+        ctx.strokeRect(x - 1, y - 1, w + 2, barHeight + 2);
+        const pitch = notes[i + 2];
+        litLabel(ctx, PITCH_NAMES[((pitch % 12) + 12) % 12] + (Math.floor(pitch / 12) - 1), x, y - 2, x0 + areaWidth);
+        ctx.restore();
+      }
       ctx.restore();
     },
   },

@@ -97,7 +97,7 @@ class FrettingSidebar:
                     text += f": {moved} notes moved by octaves" + (f", {merged} octave doubles dropped" if merged else "")
                 ui.label(text).classes("text-sm")
             if self.harmonics[0]:
-                nodes = " ".join(f"<{n}>" for n in setup.harmonic_nodes)
+                nodes = " ".join(f"<{n}>" for n in sorted(setup.harmonic_nodes))
                 ui.label(f"natural harmonics ({nodes}): {self.harmonics[0]} placed").classes("text-sm")
             if setup.fretted_harmonics:
                 ui.label(f"fretted harmonics: {self.harmonics[1]} placed").classes("text-sm")

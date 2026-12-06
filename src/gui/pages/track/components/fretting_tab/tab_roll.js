@@ -6,6 +6,8 @@
 // barres as bars, the strings sounding in color (just played brighter than still ringing).
 // Lives inside an AudioView (audio_view.js) and follows its "viewchange" event like the piano roll, lining
 // up with the waveform canvases below it (measured).
+// Right-click a note to hear it (or keep the right button down and move over notes): it lights up (on its
+// string and on the fretboard) with its name while it sounds.
 const LEFT_STRIP = 14; // px above the strings: left-out notes
 const STRING_LANE = 24; // px per string
 const HAND_LANE = 20; // px below the strings: the hand position
@@ -46,6 +48,10 @@ const INLAYS = [3, 5, 7, 9, 12, 15, 17, 19, 21, 24];
 const PLAYED_COLOR = "#ff6d00"; // strings / dots of the notes just played
 const RINGING_COLOR = "#1e88e5"; // still ringing from before
 const IDLE_STRING = "rgba(97, 97, 97, 0.55)";
+const LIT_COLOR = "#00c853"; // a clicked note while it sounds
+const LIT_FADE_MS = 300; // fades out over its last this many ms
+const LIT_VELOCITY = 0.8; // the roll has no velocities: clicked notes play at this one
+const HIT_PX = 6; // a press / sweep hits the closest fret number within this distance of its box
 
 function noteName(midi) {
   return `${NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
@@ -87,7 +93,7 @@ export default {
     boardHeight() { return 2 * BOARD_PAD + (this.count - 1) * BOARD_STRING + BOARD_NUMBERS; },
   },
   watch: {
-    notes() { this.draw(); },
+    notes() { this.lit = []; this.draw(); },
     left_out() { this.draw(); },
     hand() { this.draw(); },
     shapes() { this.draw(); },
@@ -116,10 +122,20 @@ export default {
       this.resizeObserver.observe(this.host); // the waveforms can move: stay aligned
     }
     this.resizeObserver.observe(this.$refs.box);
+    this.lit = []; // clicked notes sounding now: [{i, until (ms, performance.now)}]
+    this.onRollPress = (e) => {
+      if (this.playAt(e.detail.clientX, e.detail.clientY, true)) e.detail.hit = true;
+    };
+    this.onRollSweep = (e) => this.playAt(e.detail.clientX, e.detail.clientY, false);
+    this.$refs.box.addEventListener("rollpress", this.onRollPress);
+    this.$refs.box.addEventListener("rollsweep", this.onRollSweep);
     this.draw();
   },
   unmounted() {
     this.resizeObserver.disconnect();
+    this.$refs.box.removeEventListener("rollpress", this.onRollPress);
+    this.$refs.box.removeEventListener("rollsweep", this.onRollSweep);
+    cancelAnimationFrame(this.litFrame);
     if (this.host) this.host.removeEventListener("viewchange", this.onView);
   },
   methods: {
@@ -336,7 +352,95 @@ export default {
       // playhead: the current time is always at the center
       ctx.fillStyle = "#e53935";
       ctx.fillRect(Math.round(x0 + areaWidth / 2), 0, 2, height);
+
+      // clicked notes sounding now: their fret number glowing + their name above it
+      const now = performance.now();
+      ctx.font = "bold 12px sans-serif";
+      for (const { i, until } of this.lit || []) {
+        if (i + 5 >= notes.length) continue;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, (until - now) / LIT_FADE_MS);
+        const x = toX(notes[i]);
+        const y = this.laneY(notes[i + 2]);
+        const text = notes[i + 5] & 6 ? `<${notes[i + 3]}>` : String(notes[i + 3]);
+        const w = Math.max(16, ctx.measureText(text).width + 8);
+        ctx.shadowColor = LIT_COLOR;
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = LIT_COLOR;
+        this.roundRect(ctx, x - w / 2, y - 9, w, 18, 4);
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, x, y + 1);
+        this.litLabel(ctx, this.litText(i), x - w / 2, y - 10, x0 + areaWidth);
+        ctx.restore();
+      }
       ctx.restore();
+    },
+    // a clicked note's name: a dark box with white text, its bottom left at (x, y), kept inside the area
+    litLabel(ctx, text, x, y, right) {
+      ctx.font = "bold 11px sans-serif";
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      const w = ctx.measureText(text).width + 10;
+      const bx = Math.min(x, right - w);
+      const by = Math.max(0, y - 16);
+      ctx.fillStyle = "rgba(33, 33, 33, 0.92)";
+      this.roundRect(ctx, bx, by, w, 16, 4);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(text, bx + 5, by + 8.5);
+    },
+    litText(i) { // "A3 · string 3, fret 2"
+      const notes = this.notes;
+      const fret = notes[i + 3];
+      const flags = notes[i + 5];
+      const where = flags & 2 ? `<${fret}>` : flags & 4 ? `fret ${fret}, touched at ${fret + 12}` : fret === 0 ? "open" : `fret ${fret}`;
+      return `${noteName(notes[i + 4])} · string ${notes[i + 2]}, ${where}`;
+    },
+    // the note closest to a point (px in the box) within HIT_PX of its fret number's box, or null
+    noteNear(mx, my, toX) {
+      const notes = this.notes || [];
+      let best = null;
+      let bestD = HIT_PX;
+      const dist = (x1, x2, y1, y2) => Math.hypot(Math.max(x1 - mx, 0, mx - x2), Math.max(y1 - my, 0, my - y2));
+      for (let i = 0; i < notes.length; i += 6) {
+        const xs = toX(notes[i]);
+        if (Math.abs(xs - mx) > HIT_PX + 12) continue;
+        const y = this.laneY(notes[i + 2]);
+        const d = dist(xs - 8, xs + 8, y - 8, y + 8);
+        if (d <= bestD) { best = i; bestD = d; }
+      }
+      return best;
+    },
+    // play the note near a screen point and light it up while it sounds; a sweep (again = false) skips a
+    // note that is still sounding from before. Returns whether a note was played.
+    playAt(clientX, clientY, again) {
+      const box = this.$refs.box.getBoundingClientRect();
+      const mx = clientX - box.left;
+      const my = clientY - box.top;
+      const { x0, areaWidth, toX } = this.mapping(this.$refs.canvas.clientWidth);
+      if (mx < x0 || mx > x0 + areaWidth || my < LEFT_STRIP - HIT_PX / 2) return false;
+      const i = this.noteNear(mx, my, toX);
+      if (i === null || !this.host) return false;
+      if (!again && this.lit.some((l) => l.i === i && l.until > performance.now())) return false;
+      const notes = this.notes;
+      const seconds = notes[i + 1] - notes[i];
+      this.host.dispatchEvent(new CustomEvent("playnote", { detail: { pitch: notes[i + 4], seconds, velocity: LIT_VELOCITY } }));
+      const speed = (this.host.audioView && this.host.audioView.speed) || 1;
+      const ms = (Math.max(0.1, Math.min(seconds, 2)) / speed) * 1000;
+      this.lit = this.lit.filter((l) => l.i !== i);
+      this.lit.push({ i, until: performance.now() + ms });
+      this.animateLit();
+      return true;
+    },
+    // redraw every frame while a clicked note is lit (it fades out at the end)
+    animateLit() {
+      cancelAnimationFrame(this.litFrame);
+      const now = performance.now();
+      this.lit = this.lit.filter((l) => l.until > now);
+      this.draw();
+      if (this.lit.length) this.litFrame = requestAnimationFrame(() => this.animateLit());
     },
 
     // ---------- the fretboard ----------
@@ -537,16 +641,53 @@ export default {
         }
         ctx.globalAlpha = 1;
       }
-      // the rest of the shape (held, not sounding now; also what it grips for its next notes): faint dots
-      // (not on the barre's own strings: the bar shows them)
-      for (const [string, fret] of shape[2] || []) {
-        if (sounding.has(string)) continue;
+      // the rest of the shape (held, not sounding now; also what it grips for its next notes, and a finger staying
+      // down behind a sounding fret on its string, as in a hammer-on): faint dots (not on the barre's own strings:
+      // the bar shows them)
+      const restOfShape = [];
+      for (const [, fret, from, to] of shape[3] || []) {
+        for (let s = from; s <= to; s++) restOfShape.push([s, fret]);
+      }
+      for (const [string, fret] of restOfShape) {
+        const sound = sounding.get(string);
+        if (sound && (sound.harmonic || sound.fret <= fret)) continue; // drawn as sounding (or not pressing it)
         if (barre.length === 3 && fret === barre[0] && string >= barre[1] && string <= barre[2]) continue;
         ctx.beginPath();
         ctx.arc(middle(fret + capo), y(string), 5.5, 0, 2 * Math.PI);
         ctx.fillStyle = "rgba(30, 136, 229, 0.35)";
         ctx.fill();
         fingerLabel(string, fret, middle(fret + capo), y(string), "#0d47a1");
+      }
+
+      // clicked notes sounding now: their string from the fret to the bridge + the fret (or the node) lit up
+      const now = performance.now();
+      for (const { i, until } of this.lit || []) {
+        if (i + 5 >= notes.length) continue;
+        const string = notes[i + 2];
+        const fret = notes[i + 3];
+        const harmonic = (notes[i + 5] & 2) > 0;
+        const thick = 1 + (string - 1) / Math.max(1, n - 1);
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, (until - now) / LIT_FADE_MS);
+        ctx.shadowColor = LIT_COLOR;
+        ctx.shadowBlur = 8;
+        ctx.fillStyle = LIT_COLOR;
+        const from = fret > 0 && !harmonic ? wire(fret + capo) : wire(capo);
+        ctx.fillRect(from, y(string) - (thick + 2) / 2, right - from, thick + 2);
+        ctx.beginPath();
+        if (harmonic) {
+          const x = wire(fret + capo);
+          const yy = y(string);
+          ctx.moveTo(x, yy - 6.5); ctx.lineTo(x + 6.5, yy); ctx.lineTo(x, yy + 6.5); ctx.lineTo(x - 6.5, yy); ctx.closePath();
+          ctx.fill();
+        } else if (fret > 0) {
+          ctx.arc(middle(fret + capo), y(string), 6.5, 0, 2 * Math.PI);
+          ctx.fill();
+        } else {
+          ctx.arc(capo ? wire(capo) - 12 : left - 9, y(string), 4.5, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+        ctx.restore();
       }
     },
     roundRect(ctx, x, y, w, h, r) {
@@ -586,7 +727,7 @@ export default {
       for (let j = i - 6; j >= 0; j -= 6) if (notes[j + 2] === notes[i + 2] && notes[j] < notes[i]) return j;
       return null;
     },
-    noteAt(mx, my, t, toX) { // t: seconds under the mouse
+    noteIndexAt(mx, my, t, toX) { // the note under the mouse (index into notes) or null; t: seconds there
       const string = Math.floor((my - LEFT_STRIP) / STRING_LANE) + 1;
       if (string < 1 || string > this.count) return null;
       const notes = this.notes || [];
@@ -598,8 +739,13 @@ export default {
         if (d <= HOVER_PX && (!near || d < near.d)) near = { d, i };
         if (notes[i] <= t && t <= notes[i + 1]) ringing = i;
       }
-      const i = near ? near.i : ringing;
+      return near ? near.i : ringing;
+    },
+    noteAt(mx, my, t, toX) { // the hover text for the note under the mouse, or null
+      const i = this.noteIndexAt(mx, my, t, toX);
       if (i === null) return null;
+      const string = this.notes[i + 2];
+      const notes = this.notes;
       const fret = notes[i + 3];
       const harmonic = notes[i + 5] & 2;
       const where = harmonic ? `natural harmonic at fret ${fret}`

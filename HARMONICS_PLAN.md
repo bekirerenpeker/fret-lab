@@ -33,10 +33,15 @@ A natural harmonic at node fret `n` (counted from the capo) on a string sounds a
   `capo + node <= max_fret`.
 - Same pitch from two nodes (7 and 19, 5 and 24): the lower node.
 
-## 3. Marking (Quantized tab, `core/quantize/harmonics.py`)
+## 3. Marking (Quantized tab, `core/quantize/marks.py`)
 
-- Hover a note in the piano roll, press **H**: marked as a harmonic; again: unmarked. Marked notes have a
-  bright yellow frame with a dark rim.
+- Hold **H** and move over notes in the piano roll: they are marked as harmonics; **Shift+H**: unmarked
+  (saved when the key is let go). Marked notes have a bright yellow frame with a dark rim. **X** / **Shift+X**
+  hide / unhide notes the same way (`quantize_hidden.json`, see below).
+- Hidden notes are drawn see-through; with the sidebar's **Hidden notes** switch on (default) they are silent
+  and `load_part` leaves them out, so the sheet music, fretting and tab never see them.
+- A stored mark moves to the found note of its pitch nearest it (within 0.15 s), so marks survive the notes
+  being found again with other notes settings.
 - The sidebar's **Harmonics** row: how many notes are marked and a switch (on by default). Off: the marks
   are kept and shown, but the fretting plays every note normally.
 - Saved in `tracks/<id>/quantize_harmonics.json`: `{"enabled": bool, "notes": ["<ms>|<pitch>", ...]}`, keyed

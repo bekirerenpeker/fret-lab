@@ -23,7 +23,8 @@ class PianoRoll(ui.element, component="piano_roll.js"):
         self._props["noteInstruments"] = []
         self._props["strokes"] = []
         self._props["harmonics"] = []
-        self._props["markHarmonics"] = False
+        self._props["hidden"] = []
+        self._props["editMarks"] = False
 
     def set_notes(self, flat: list[float]) -> None:
         """flat: flat_notes(notes), shared with the synth."""
@@ -43,10 +44,19 @@ class PianoRoll(ui.element, component="piano_roll.js"):
         """Per note (set_notes order) 0/1: marked as a harmonic (drawn with a bright frame)."""
         self._props["harmonics"] = flags
 
-    def mark_harmonics(self, on_toggle) -> None:
-        """Let H over a note mark / unmark it as a harmonic: on_toggle(start_sec, pitch) is called."""
-        self._props["markHarmonics"] = True
-        self.on("toggle_harmonic", lambda e: on_toggle(e.args["start"], e.args["pitch"]))
+    def set_hidden(self, flags: list[int]) -> None:
+        """Per note (set_notes order) 0/1: hidden (drawn see-through)."""
+        self._props["hidden"] = flags
+
+    def edit_marks(self, on_paint) -> None:
+        """Let holding H / X over notes mark them as harmonics / hidden (with Shift: unmark). Shown at once; when
+        the key is let go on_paint(kind, on, [(start_sec, pitch), ...]) is called with kind "harmonics" / "hidden"
+        and the notes changed."""
+        self._props["editMarks"] = True
+        self.on(
+            "paint_marks",
+            lambda e: on_paint(e.args["kind"], e.args["on"], [(n[0], n[1]) for n in e.args["notes"]]),
+        )
 
     def set_groups(self, groups: list[dict], note_groups: list[int]) -> None:
         """Colour each note by its group (instrument, part, ...; when there are several) and show the group's

@@ -3,18 +3,19 @@ from nicegui import run, ui
 from core.actions.notes import has_raw, update_notes
 from core.actions.quantize import (
     bar_fit_seconds,
-    load_harmonic_marks,
+    load_marks,
     load_parts_setup,
+    paint_marks,
     parts_summary,
     quantized_seconds,
     save_parts_setup,
-    set_harmonics_enabled,
-    toggle_harmonic,
+    set_marks_enabled,
     update_quantized,
 )
 from core.actions.region import get_regions, set_region_settings
 from core.actions.rhythm import load_rhythm
 from core.models.track import Track
+from core.quantize.marks import HARMONICS, HIDDEN
 from core.quantize.parts import PartsSetup
 from core.quantize.settings import QUANTIZE_SETTINGS_KEY
 from gui import state
@@ -29,17 +30,17 @@ LANE_HEIGHT = 40
 
 def _update(
     project_folder: str, track_id: str
-) -> tuple[list[float], list[int], list[float], list[float], list[dict], list[int]] | None:
+) -> tuple[list[float], list[int], list[float], list[float], list[dict], list[int], list[int]] | None:
     """Notes brought up to date, quantized, split into parts (with stroke directions) and saved; returns (flat
     notes of the enabled parts, each note's part index, flat strokes, flat bar fit) in seconds, the parts
-    (parts_summary) and per note whether it is marked as a harmonic."""
+    (parts_summary) and per note whether it is marked as a harmonic / hidden."""
     update_notes(project_folder, track_id)  # regions may have been moved / changed since the notes tab
     quantized = update_quantized(project_folder, track_id)
     rhythm = load_rhythm(project_folder, track_id)
     if quantized is None or rhythm is None:
         return None
-    notes, note_parts, strokes, harmonics = quantized_seconds(quantized, rhythm)
-    return notes, note_parts, strokes, bar_fit_seconds(quantized, rhythm), parts_summary(quantized), harmonics
+    notes, note_parts, strokes, harmonics, hidden = quantized_seconds(quantized, rhythm)
+    return notes, note_parts, strokes, bar_fit_seconds(quantized, rhythm), parts_summary(quantized), harmonics, hidden
 
 
 class QuantizedTab(ui.column):
@@ -62,6 +63,9 @@ class QuantizedTab(ui.column):
         self._message: tuple[bool, bool] | None = None  # (notes missing, rhythm missing) shown
         self._busy = False  # a recalculation is running
         self._again = False  # something changed while it ran: run once more after it
+        self._notes: list[float] = []  # flat notes of the last quantizing (shown)
+        self._hidden: list[int] = []  # per note: hidden (0/1)
+        self._hiding = True  # hidden notes are left out (and silent)
 
     async def show(self) -> None:
         project_folder = state.project_folder
@@ -83,10 +87,12 @@ class QuantizedTab(ui.column):
         assert self._view is not None and self._lines is not None and self._sidebar is not None
         regions = get_regions(self.track, project_folder)
         self._view.set_regions(regions)
+        self._hiding = load_marks(project_folder, self.track.guid, HIDDEN).enabled
         self._sidebar.show(
             regions,
             load_parts_setup(project_folder, self.track.guid),
-            load_harmonic_marks(project_folder, self.track.guid).enabled,
+            load_marks(project_folder, self.track.guid, HARMONICS).enabled,
+            self._hiding,
         )
         self._lines.set_rhythm(rhythm)
         self._view.set_metronome_beats(rhythm.beats, rhythm.downbeats)
@@ -106,14 +112,26 @@ class QuantizedTab(ui.column):
         save_parts_setup(state.project_folder, self.track.guid, setup)
         await self._recalculate()
 
-    async def _toggle_harmonic(self, start_sec: float, pitch: int) -> None:
+    async def _paint_marks(self, kind: str, on: bool, notes: list[tuple[float, int]]) -> None:
         assert state.project_folder is not None
-        await run.io_bound(toggle_harmonic, state.project_folder, self.track.guid, start_sec, pitch)
+        await run.io_bound(paint_marks, state.project_folder, self.track.guid, kind, notes, on)
         await self._recalculate()
 
-    def _harmonics_switched(self, enabled: bool) -> None:
+    def _marks_switched(self, kind: str, enabled: bool) -> None:
         assert state.project_folder is not None
-        set_harmonics_enabled(state.project_folder, self.track.guid, enabled)
+        set_marks_enabled(state.project_folder, self.track.guid, kind, enabled)
+        if kind == HIDDEN:
+            self._hiding = enabled
+            self._update_synth()
+
+    def _update_synth(self) -> None:
+        """The synth plays the notes shown, without the hidden ones while hiding is on."""
+        if self._view is None:
+            return
+        notes = self._notes
+        if self._hiding:
+            notes = [v for k, v in enumerate(notes) if not self._hidden[k // 4]]
+        self._view.set_synth_notes(notes)
 
     async def _recalculate(self) -> None:
         """Quantize again in the background and show it.
@@ -138,15 +156,17 @@ class QuantizedTab(ui.column):
             self._busy = False
         if result is None or self._roll is None or self._view is None or self._lines is None or self._sidebar is None:
             return
-        notes, note_parts, strokes, bar_fit, parts, harmonics = result
+        notes, note_parts, strokes, bar_fit, parts, harmonics, hidden = result
         self._roll.set_notes(notes)
         self._roll.set_harmonics(harmonics)
-        self._sidebar.set_harmonics(sum(harmonics))
+        self._roll.set_hidden(hidden)
+        self._sidebar.set_mark_counts(sum(harmonics), sum(hidden))
         self._roll.set_strokes(strokes)
         groups = [{"name": p["name"], "color": p["color"]} for p in parts] if len(parts) > 1 else []
         self._roll.set_groups(groups, note_parts if groups else [])
         self._sidebar.set_parts(parts)
-        self._view.set_synth_notes(notes)
+        self._notes, self._hidden = notes, hidden
+        self._update_synth()
         self._lines.set_bar_fit(bar_fit)
 
     def _show_message(self, notes_missing: bool, rhythm_missing: bool) -> None:
@@ -173,13 +193,13 @@ class QuantizedTab(ui.column):
                 ui.column().classes("w-full gap-1"),
             ):
                 self._roll = PianoRoll(track.audio.duration_sec)
-                self._roll.mark_harmonics(self._toggle_harmonic)
+                self._roll.edit_marks(self._paint_marks)
                 for channel in range(track.audio.channels):
                     ChannelLane(track, channel, height=LANE_HEIGHT, on_mute_change=view.set_muted)
             self._sidebar = QuantizedSidebar(
                 on_region_change=self._settings_changed,
                 on_parts_change=self._parts_changed,
-                on_harmonics_change=self._harmonics_switched,
+                on_marks_change=self._marks_switched,
             )
         self._view = view
         self._lines = lines

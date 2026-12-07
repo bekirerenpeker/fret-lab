@@ -13,6 +13,7 @@ class QuantizedNote:
     stroke: str | None = None  # "down" / "up" for a strum's notes (stroke directions on), else None
     stroke_sure: bool = False  # the direction came from the audio (not the pendulum rule)
     harmonic: bool = False  # marked as played as a natural harmonic (quantize_harmonics.json)
+    hidden: bool = False  # hidden by hand (quantize_hidden.json): left out of the later steps when hiding is on
 
 
 @dataclass

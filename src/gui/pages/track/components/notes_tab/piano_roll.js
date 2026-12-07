@@ -5,6 +5,8 @@
 // strip left of it (where the lanes have their mute buttons) shows the keys.
 // Right-click a note to hear it (or keep the right button down and move over notes): it lights up with its
 // name next to it while it sounds.
+// With editMarks (Quantized tab): hold H and move over notes to mark them as harmonics, X to hide them;
+// with Shift held as well, the marks are taken off. Python saves them when the key is let go.
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]); // pitch classes of the black keys (C = 0)
 const MIN_SPAN = 12; // show at least an octave
 const MARGIN = 2; // extra semitones above / below the notes found
@@ -16,6 +18,9 @@ const HARMONIC_RIM = "#212121";
 const LIT_COLOR = "#00c853"; // a clicked note while it sounds
 const LIT_FADE_MS = 300; // fades out over its last this many ms
 const HIT_PX = 6; // a press / sweep hits the closest note within this distance of the mouse
+const HIDDEN_ALPHA = 0.3; // hidden notes are drawn see-through
+const MARK_KEYS = { KeyH: "harmonics", KeyX: "hidden" }; // key held -> the marks it paints
+const PAINT_STEP_PX = 3; // painting checks for notes every this many px along the mouse's path
 
 // a clicked note's name: a dark box with white text, its bottom left at (x, y), kept inside the canvas
 function litLabel(ctx, text, x, y, width) {
@@ -59,7 +64,7 @@ export default {
   template: `
     <div ref="box" :style="{ position: 'relative', width: '100%', minWidth: 0, height: height + 'px' }">
       <canvas ref="canvas" style="position: absolute; inset: 0; width: 100%; height: 100%"
-        @mousemove="hover" @mouseleave="$refs.canvas.title = ''; hovered = null"></canvas>
+        @mousemove="hover" @mouseleave="leave"></canvas>
     </div>
   `,
   props: {
@@ -70,14 +75,16 @@ export default {
     noteInstruments: Array, // colour (only when there are several), hover shows the instrument
     strokes: Array, // optional, flat: [start_sec, 1 down / -1 up, from the audio (0/1), ...]: arrows at the top
     harmonics: Array, // optional: per note 0/1, marked as a harmonic (drawn with a bright frame)
-    markHarmonics: Boolean, // H over a note marks / unmarks it: emits "toggle_harmonic" {start, pitch}
+    hidden: Array, // optional: per note 0/1, hidden (drawn see-through)
+    editMarks: Boolean, // hold H / X (+ Shift) over notes to paint marks: emits "paint_marks" {kind, on, notes}
   },
   data() {
-    return { viewTime: 0, viewZoom: 1, viewSegments: [], hovered: null, marks: [] };
+    return { viewTime: 0, viewZoom: 1, viewSegments: [], hovered: null, marks: [], hides: [] };
   },
   watch: {
     notes() { this.lit = []; this.fitPitchRange(); this.draw(); },
-    harmonics: { handler(value) { this.marks = [...(value || [])]; this.draw(); }, immediate: true },
+    harmonics: { handler(value) { this.marks = [...(value || [])]; this.repaint(); this.draw(); }, immediate: true },
+    hidden: { handler(value) { this.hides = [...(value || [])]; this.repaint(); this.draw(); }, immediate: true },
     noteInstruments() { this.draw(); },
     strokes() { this.draw(); },
     height() { this.$nextTick(this.draw); },
@@ -105,16 +112,23 @@ export default {
       this.resizeObserver = new ResizeObserver(() => this.draw());
     }
     this.resizeObserver.observe(this.$refs.box);
+    this.painting = null; // while H / X is held: {kind, code, on, changed: Set of note indexes}
+    this.mouse = null; // last mouse position over the canvas (client coordinates)
     this.onKeyDown = (e) => {
-      if (!this.markHarmonics || e.repeat || e.key.toLowerCase() !== "h" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const kind = MARK_KEYS[e.code];
+      if (!this.editMarks || !kind || e.repeat || this.painting || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target.closest("input, textarea, [contenteditable='true']")) return;
-      if (this.hovered === null || !this.$el.offsetParent) return; // no note under the mouse / hidden tab
-      const i = this.hovered;
-      this.marks[i / 4] = this.marks[i / 4] ? 0 : 1; // shown at once; Python saves it and sends the notes again
-      this.draw();
-      this.$emit("toggle_harmonic", { start: this.notes[i], pitch: this.notes[i + 2] });
+      if (!this.$el.offsetParent) return; // hidden tab
+      this.painting = { kind, code: e.code, on: !e.shiftKey, changed: new Set() };
+      if (this.mouse) this.paintAt(this.mouse.x, this.mouse.y);
     };
+    this.onKeyUp = (e) => {
+      if (this.painting && e.code === this.painting.code) this.finishPaint();
+    };
+    this.onBlur = () => this.finishPaint();
     window.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", this.onBlur);
     this.lit = []; // clicked notes sounding now: [{i, until (ms, performance.now)}]
     this.onRollPress = (e) => {
       if (this.playAt(e.detail.clientX, e.detail.clientY, true)) e.detail.hit = true;
@@ -126,6 +140,8 @@ export default {
   },
   unmounted() {
     window.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("blur", this.onBlur);
     this.$el.removeEventListener("rollpress", this.onRollPress);
     this.$el.removeEventListener("rollsweep", this.onRollSweep);
     cancelAnimationFrame(this.litFrame);
@@ -173,6 +189,38 @@ export default {
       this.animateLit();
       return true;
     },
+    // while H / X is held: set the mark of the note near a screen point (shown at once)
+    paintAt(clientX, clientY) {
+      const p = this.painting;
+      const i = this.noteNear(clientX, clientY);
+      if (!p || i === null) return;
+      const flags = p.kind === "harmonics" ? this.marks : this.hides;
+      const value = p.on ? 1 : 0;
+      if ((flags[i / 4] || 0) === value) return;
+      flags[i / 4] = value;
+      p.changed.add(i);
+      this.draw();
+    },
+    // paint along the mouse's path from (x0, y0) to (x1, y1), so fast moves don't skip notes
+    paintAlong(x0, y0, x1, y1) {
+      const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / PAINT_STEP_PX));
+      for (let k = 1; k <= steps; k++) this.paintAt(x0 + ((x1 - x0) * k) / steps, y0 + ((y1 - y0) * k) / steps);
+    },
+    // the key was let go: send the notes changed to Python
+    finishPaint() {
+      const p = this.painting;
+      this.painting = null;
+      if (!p || !p.changed.size) return;
+      const notes = [...p.changed].map((i) => [this.notes[i], this.notes[i + 2]]);
+      this.$emit("paint_marks", { kind: p.kind, on: p.on, notes });
+    },
+    // new marks came from Python while painting: put this stroke's changes back on top
+    repaint() {
+      const p = this.painting;
+      if (!p) return;
+      const flags = p.kind === "harmonics" ? this.marks : this.hides;
+      for (const i of p.changed) flags[i / 4] = p.on ? 1 : 0;
+    },
     // redraw every frame while a clicked note is lit (it fades out at the end)
     animateLit() {
       cancelAnimationFrame(this.litFrame);
@@ -181,11 +229,18 @@ export default {
       this.draw();
       if (this.lit.length) this.litFrame = requestAnimationFrame(() => this.animateLit());
     },
-    // the note under the mouse (kept for H); tooltip: its name with its instrument (when instruments are
-    // given) and whether it is marked as a harmonic
+    leave() {
+      this.$refs.canvas.title = "";
+      this.hovered = null;
+      this.mouse = null;
+    },
+    // the note under the mouse; tooltip: its name with its instrument (when instruments are given) and its
+    // marks. Paints while H / X is held.
     hover(event) {
       const canvas = this.$refs.canvas;
       const l = this.layout;
+      if (this.painting && this.mouse) this.paintAlong(this.mouse.x, this.mouse.y, event.clientX, event.clientY);
+      this.mouse = { x: event.clientX, y: event.clientY };
       if (!l) return;
       const rect = canvas.getBoundingClientRect();
       const x = event.clientX - rect.left;
@@ -201,14 +256,15 @@ export default {
       }
       let text = "";
       const instruments = this.instruments || [];
-      if (this.hovered !== null && (instruments.length || this.markHarmonics)) {
+      if (this.hovered !== null && (instruments.length || this.editMarks)) {
         const i = this.hovered;
         const pitch = this.notes[i + 2];
         text = PITCH_NAMES[((pitch % 12) + 12) % 12] + (Math.floor(pitch / 12) - 1);
         const instrument = instruments[(this.noteInstruments || [])[i / 4]];
         if (instrument) text += ` · ${instrument.name}`;
         if (this.marks[i / 4]) text += " · harmonic";
-        if (this.markHarmonics) text += this.marks[i / 4] ? " (H: unmark)" : " (H: mark as a harmonic)";
+        if (this.hides[i / 4]) text += " · hidden";
+        if (this.editMarks) text += " (hold H: harmonic, X: hide; with Shift: undo)";
       }
       if (canvas.title !== text) canvas.title = text;
     },
@@ -346,6 +402,7 @@ export default {
         const w = Math.max(2, (e - s) / secPerPx - 1);
         const y = rowY(notes[i + 2]) + (rowHeight - barHeight) / 2;
         const own = noteInstruments[i / 4];
+        ctx.globalAlpha = this.hides[i / 4] ? HIDDEN_ALPHA : 1;
         ctx.fillStyle = own === undefined ? color : instruments[own].color;
         ctx.fillRect(x, y, w, barHeight);
         if (w > 4) {
@@ -361,6 +418,7 @@ export default {
           ctx.strokeRect(x - 1, y - 1, w + 2, barHeight + 2);
         }
       }
+      ctx.globalAlpha = 1;
 
       // stroke directions: arrows along the top (faint: from the pendulum rule)
       const strokes = this.strokes || [];

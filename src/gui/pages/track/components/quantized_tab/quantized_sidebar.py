@@ -4,6 +4,7 @@ from collections.abc import Callable
 from nicegui import ui
 
 from core.models.region import Region
+from core.quantize.marks import HARMONICS, HIDDEN
 from core.quantize.parts import SPLITTERS, PartsSetup
 from core.quantize.strokes import STROKE_CHOICES
 from core.quantize.settings import QUANTIZE_SETTINGS_KEY, QuantizeSettings
@@ -17,20 +18,21 @@ class QuantizedSidebar:
 
     on_region_change(region_guid, settings) is called with the full settings whenever one changes,
     and with {} when they are reset to the defaults. on_parts_change(setup) with the whole parts setup
-    whenever any of it changes. on_harmonics_change(enabled) when harmonics are switched on / off.
+    whenever any of it changes. on_marks_change(kind, enabled) when harmonics / hiding (HARMONICS / HIDDEN) are
+    switched on / off.
     """
 
     def __init__(
         self,
         on_region_change: Callable[[str, dict], object],
         on_parts_change: Callable[[PartsSetup], object],
-        on_harmonics_change: Callable[[bool], object],
+        on_marks_change: Callable[[str, bool], object],
     ) -> None:
         self.on_region_change = on_region_change
         self.on_parts_change = on_parts_change
-        self.on_harmonics_change = on_harmonics_change
-        self.harmonics_enabled = False
-        self.harmonics = 0  # notes marked as harmonics (of the parts shown)
+        self.on_marks_change = on_marks_change
+        self.enabled = {HARMONICS: True, HIDDEN: True}  # the switches
+        self.counts = {HARMONICS: 0, HIDDEN: 0}  # notes marked as harmonics / hidden (of the parts shown)
         self.regions: list[Region] = []
         self.setup = PartsSetup()
         self.parts: list[dict] = []  # parts_summary of the last quantizing
@@ -38,22 +40,22 @@ class QuantizedSidebar:
         self.expanded: set[str] = set()  # open items (kept when the list is rebuilt)
         self._render()
 
-    def show(self, regions: list[Region], setup: PartsSetup, harmonics_enabled: bool) -> None:
-        """Rebuild with these regions, parts setup and harmonics switch (every time the tab is opened: they may
-        have changed)."""
+    def show(self, regions: list[Region], setup: PartsSetup, harmonics_enabled: bool, hidden_enabled: bool) -> None:
+        """Rebuild with these regions, parts setup and harmonics / hiding switches (every time the tab is opened:
+        they may have changed)."""
         self.regions = regions
         self.setup = setup
-        self.harmonics_enabled = harmonics_enabled
+        self.enabled = {HARMONICS: harmonics_enabled, HIDDEN: hidden_enabled}
         self._render.refresh()
 
-    def set_harmonics(self, count: int) -> None:
-        """How many notes are marked as harmonics (after each quantizing)."""
-        self.harmonics = count
-        self._harmonics_row.refresh()
+    def set_mark_counts(self, harmonics: int, hidden: int) -> None:
+        """How many notes are marked as harmonics / hidden (after each quantizing)."""
+        self.counts = {HARMONICS: harmonics, HIDDEN: hidden}
+        self._mark_rows.refresh()
 
-    def _harmonics_switched(self, enabled: bool) -> object:
-        self.harmonics_enabled = enabled
-        return self.on_harmonics_change(enabled)
+    def _marks_switched(self, kind: str, enabled: bool) -> object:
+        self.enabled[kind] = enabled
+        return self.on_marks_change(kind, enabled)
 
     def set_parts(self, parts: list[dict]) -> None:
         """The parts of the last quantizing (parts_summary): their rows."""
@@ -111,7 +113,7 @@ class QuantizedSidebar:
                 "Regions are edited in the Audio tab."
             ).classes("text-xs text-grey-7")
             self._parts_card()
-            self._harmonics_card()
+            self._marks_card()
             for region in self.regions:
                 self._region_item(region)
 
@@ -167,27 +169,31 @@ class QuantizedSidebar:
                     value=part["enabled"], on_change=lambda e, i=part["id"]: self._switch(i, e.value)
                 ).props("dense")
 
-    def _harmonics_card(self) -> None:
+    def _marks_card(self) -> None:
         with ui.card().props("flat bordered").classes("w-full gap-1 p-2"):
-            self._harmonics_row()
+            self._mark_rows()
             ui.label(
-                "Hover a note and press H to mark it as played as a natural harmonic (again: unmark). On: the "
-                "fretting plays marked notes as harmonics (Calculate fretting… picks the allowed nodes). Off: "
-                "they are played as normal notes; the marks are kept."
+                "Hold H and move over notes to mark them as played as natural harmonics, X to hide them; with "
+                "Shift held as well, the marks are taken off. Harmonics on: the fretting plays marked notes as "
+                "harmonics (Calculate fretting… picks the allowed nodes). Hiding on: hidden notes are silent and "
+                "left out of the sheet music, fretting and tab. Off: the notes are used as normal; the marks are "
+                "kept."
             ).classes("text-xs text-grey-7")
 
     @ui.refreshable_method
-    def _harmonics_row(self) -> None:
-        with ui.row().classes("w-full items-center no-wrap gap-2"):
-            ui.element("div").classes("rounded shrink-0").style(
-                "width: 14px; height: 14px; background: #1976d2; border: 2px solid #ffea00;"
-                " box-shadow: 0 0 0 1px #212121"
-            )
-            ui.label("Harmonics").classes("flex-1 font-bold ellipsis")
-            ui.label(f"{self.harmonics} notes").classes("text-xs text-grey-7")
-            ui.switch(value=self.harmonics_enabled, on_change=lambda e: self._harmonics_switched(e.value)).props(
-                "dense"
-            )
+    def _mark_rows(self) -> None:
+        rows = [
+            (HARMONICS, "Harmonics", "background: #1976d2; border: 2px solid #ffea00; box-shadow: 0 0 0 1px #212121"),
+            (HIDDEN, "Hidden notes", "background: rgba(25, 118, 210, 0.3)"),
+        ]
+        for kind, name, swatch in rows:
+            with ui.row().classes("w-full items-center no-wrap gap-2"):
+                ui.element("div").classes("rounded shrink-0").style(f"width: 14px; height: 14px; {swatch}")
+                ui.label(name).classes("flex-1 font-bold ellipsis")
+                ui.label(f"{self.counts[kind]} notes").classes("text-xs text-grey-7")
+                ui.switch(
+                    value=self.enabled[kind], on_change=lambda e, k=kind: self._marks_switched(k, e.value)
+                ).props("dense")
 
     def _region_item(self, region: Region) -> None:
         with ui.card().props("flat bordered").classes("w-full p-0"), self._expansion(region.guid) as item:

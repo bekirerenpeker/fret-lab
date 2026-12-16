@@ -85,7 +85,7 @@ class SheetMusicTab(ui.column):
         self._notice = None
         self._shown = None
         self._message = which + for_part
-        with self._body, ui.column().classes("w-full items-center mt-12 gap-2 text-grey-7"):
+        with self._body, ui.column().classes("w-full items-center mt-12 gap-2 text-muted"):
             with ui.row().classes("items-center gap-2"):
                 ui.icon("queue_music", size="md")
                 if which == "quantized":
@@ -101,7 +101,7 @@ class SheetMusicTab(ui.column):
 
     def _build(self, part_id: str) -> None:
         with ui.row().classes(
-            "w-full items-center no-wrap gap-2 px-3 py-1 rounded bg-amber-1 text-amber-10 text-sm"
+            "w-full items-center no-wrap gap-2 px-3 py-1 rounded bg-warn-bg text-warn text-sm"
         ) as self._notice:
             ui.icon("update", size="sm")
             self._notice_text = ui.label("The quantized notes or settings changed since this was made.")
@@ -109,7 +109,7 @@ class SheetMusicTab(ui.column):
             self._again_spinner = ui.spinner(size="sm")
             self._again_spinner.set_visibility(False)
             self._again_button = ui.button("Generate again", on_click=self._generate_again).props(
-                "flat dense no-caps color=amber-10"
+                "flat dense no-caps color=warn"
             )
         self._notice.set_visibility(False)
         self._view = ScoreView(self.track.guid, part_id).classes("w-full")

@@ -29,16 +29,6 @@ const TICKS_PER_SEC = MIDI_DIVISION * 2;
 const MIN_NOTE_SEC = 0.03;
 const SILENT_CHANNEL = 15;
 const FILLER_SEC = 0.01;
-// General MIDI programs (all in GeneralUser GS)
-const INSTRUMENTS = [
-  { program: 0, label: "Piano" },
-  { program: 24, label: "Nylon guitar" },
-  { program: 25, label: "Steel guitar" },
-  { program: 27, label: "Electric guitar (clean)" },
-  { program: 33, label: "Bass (fingered)" },
-  { program: 81, label: "Synth" },
-];
-const DEFAULT_INSTRUMENT = 24;
 const INSTRUMENT_EVENT = "fretlab-instrument"; // tells the other players on the page about a new choice
 
 const prefixed = (url) => (window.path_prefix || "") + url;
@@ -120,7 +110,7 @@ function renderClick({ freq, amp }) {
 
 // ---------- speed ----------
 
-const SPEED_MIN = 0.25;
+const SPEED_MIN = 0.25; // as gui/settings.py
 const SPEED_MAX = 1.5;
 const SPEED_STEP = 0.05;
 const SPEED_MARKS = { 0.25: "0.25x", 0.5: "0.5x", 0.75: "0.75x", 1: "1x", 1.25: "1.25x", 1.5: "1.5x" }; // under the slider, clickable
@@ -164,12 +154,13 @@ export default {
           <q-tooltip>Synth instrument</q-tooltip>
         </q-btn-dropdown>
         <template v-if="metronome_enabled">
-          <q-btn round flat dense icon="av_timer" :color="useMetronome ? 'primary' : 'grey-6'"
+          <q-btn round flat dense icon="av_timer" :color="useMetronome ? 'primary' : 'faint'"
                  @click="toggleMetronome">
             <q-tooltip>{{ useMetronome ? "Metronome: on (click on every beat, higher on bar starts)" : "Metronome: off" }}</q-tooltip>
           </q-btn>
           <div style="width: 80px">
             <q-slider :model-value="metronomeVolume" @update:model-value="setMetronomeVolume"
+                      @change="(value) => $emit('metronome_volume', value)"
                       :min="0" :max="1" :step="0.05" :disable="!useMetronome" />
             <q-tooltip>Metronome volume</q-tooltip>
           </div>
@@ -207,7 +198,9 @@ export default {
     segments: Array, // regions after "topmost wins": [{start, end, color}], non-overlapping
     synth_enabled: Boolean, // show the audio / synth toggle
     synth_notes: Array, // flat: [start_sec, end_sec, pitch, velocity, ...], played by the synth
+    instruments: Array, // the synth's choices: [{program (General MIDI), label}] (gui/settings.py)
     initial_instrument: Number, // General MIDI program of the synth (remembered app-wide)
+    initial_metronome_volume: Number, // 0..1 (remembered app-wide)
     metronome_enabled: Boolean, // show the metronome toggle + volume
     click_beats: Array, // seconds: a click on each
     click_downbeats: Array, // seconds: these clicks are the higher bar-start ones
@@ -224,10 +217,9 @@ export default {
       useSynth: false, // play the synth instead of the audio track
       hasSynth: false, // the synth is loaded and ready
       synthFailed: false,
-      instrument: INSTRUMENTS.some((i) => i.program === this.initial_instrument) ? this.initial_instrument : DEFAULT_INSTRUMENT,
-      instruments: INSTRUMENTS,
+      instrument: this.initial_instrument,
       useMetronome: false, // play the click track along
-      metronomeVolume: 0.6,
+      metronomeVolume: this.initial_metronome_volume,
     };
   },
   computed: {
@@ -235,7 +227,7 @@ export default {
       return `${this.speed}x`;
     },
     instrumentLabel() {
-      const item = INSTRUMENTS.find((i) => i.program === this.instrument);
+      const item = (this.instruments || []).find((i) => i.program === this.instrument);
       return item ? item.label : "Instrument";
     },
   },

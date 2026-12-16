@@ -8,6 +8,7 @@ from core.quantize.marks import HARMONICS, HIDDEN
 from core.quantize.parts import SPLITTERS, PartsSetup
 from core.quantize.strokes import STROKE_CHOICES
 from core.quantize.settings import QUANTIZE_SETTINGS_KEY, QuantizeSettings
+from gui import settings
 from gui.pages.process.components.settings_form import settings_form
 
 
@@ -111,7 +112,7 @@ class QuantizedSidebar:
             ui.label(
                 "Per region, top region first. A note uses the region it starts in. "
                 "Regions are edited in the Audio tab."
-            ).classes("text-xs text-grey-7")
+            ).classes("text-xs text-muted")
             self._parts_card()
             self._marks_card()
             for region in self.regions:
@@ -123,7 +124,7 @@ class QuantizedSidebar:
             ui.label(
                 "Splits the notes into parts (like separate guitars): each is written, fretted and tabbed on "
                 "its own. Switched-off parts are left out of the next steps."
-            ).classes("text-xs text-grey-7")
+            ).classes("text-xs text-muted")
             ui.select(
                 {key: s.name for key, s in SPLITTERS.items()},
                 label="Split",
@@ -161,10 +162,10 @@ class QuantizedSidebar:
         for part in self.parts:
             with ui.row().classes("w-full items-center no-wrap gap-2"):
                 ui.element("div").classes("rounded shrink-0").style(
-                    f"width: 14px; height: 14px; background: {part['color']}; border: 1px solid rgba(0, 0, 0, 0.2)"
+                    f"width: 14px; height: 14px; background: {part['color']}; border: 1px solid var(--q-swatch-border)"
                 )
                 ui.label(part["name"]).classes("flex-1 ellipsis")
-                ui.label(f"{part['count']} notes").classes("text-xs text-grey-7")
+                ui.label(f"{part['count']} notes").classes("text-xs text-muted")
                 ui.switch(
                     value=part["enabled"], on_change=lambda e, i=part["id"]: self._switch(i, e.value)
                 ).props("dense")
@@ -173,24 +174,25 @@ class QuantizedSidebar:
         with ui.card().props("flat bordered").classes("w-full gap-1 p-2"):
             self._mark_rows()
             ui.label(
-                "Hold H and move over notes to mark them as played as natural harmonics, X to hide them; with "
+                f"Hold {settings.harmonic_shortcut()} and move over notes to mark them as played as natural "
+                f"harmonics, {settings.hide_shortcut()} to hide them (keys: Settings); with "
                 "Shift held as well, the marks are taken off. Harmonics on: the fretting plays marked notes as "
                 "harmonics (Calculate fretting… picks the allowed nodes). Hiding on: hidden notes are silent and "
                 "left out of the sheet music, fretting and tab. Off: the notes are used as normal; the marks are "
                 "kept."
-            ).classes("text-xs text-grey-7")
+            ).classes("text-xs text-muted")
 
     @ui.refreshable_method
     def _mark_rows(self) -> None:
         rows = [
-            (HARMONICS, "Harmonics", "background: #1976d2; border: 2px solid #ffea00; box-shadow: 0 0 0 1px #212121"),
-            (HIDDEN, "Hidden notes", "background: rgba(25, 118, 210, 0.3)"),
+            (HARMONICS, "Harmonics", "background: var(--q-primary); border: 2px solid var(--q-harmonic-edge); box-shadow: 0 0 0 1px var(--q-harmonic-rim)"),
+            (HIDDEN, "Hidden notes", "background: var(--q-primary); opacity: 0.3"),
         ]
         for kind, name, swatch in rows:
             with ui.row().classes("w-full items-center no-wrap gap-2"):
                 ui.element("div").classes("rounded shrink-0").style(f"width: 14px; height: 14px; {swatch}")
                 ui.label(name).classes("flex-1 font-bold ellipsis")
-                ui.label(f"{self.counts[kind]} notes").classes("text-xs text-grey-7")
+                ui.label(f"{self.counts[kind]} notes").classes("text-xs text-muted")
                 ui.switch(
                     value=self.enabled[kind], on_change=lambda e, k=kind: self._marks_switched(k, e.value)
                 ).props("dense")
@@ -200,7 +202,7 @@ class QuantizedSidebar:
             with item.add_slot("header"), ui.row().classes("w-full items-center no-wrap gap-2"):
                 ui.element("div").classes("rounded shrink-0").style(
                     f"width: 20px; height: 20px; background: {region.color};"
-                    " border: 1px solid rgba(0, 0, 0, 0.2)"
+                    " border: 1px solid var(--q-swatch-border)"
                 )
                 ui.label(region.name).classes("flex-1 ellipsis")
             with ui.column().classes("w-full gap-1 px-1"):

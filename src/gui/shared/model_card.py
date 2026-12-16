@@ -20,13 +20,13 @@ def good_for_row(model: CatalogModel) -> None:
             dots = model.good_for.get(kind, 0)
             with ui.row().classes("items-center no-wrap gap-1" + ("" if dots else " opacity-40")):
                 if kind == GUITAR_MUSIC:
-                    ui.html(GUITAR_SVG).classes("text-grey-8").style("width: 18px; height: 18px")
+                    ui.html(GUITAR_SVG).classes("text-soft").style("width: 18px; height: 18px")
                 else:
-                    ui.icon(_ICONS[kind], size="18px").classes("text-grey-8")
+                    ui.icon(_ICONS[kind], size="18px").classes("text-soft")
                 ui.label("●" * dots + "○" * (3 - dots)).classes("text-xs text-primary").style("letter-spacing: 1px")
                 ui.tooltip(f"{label}: {['not for this', 'usable', 'good', 'very good'][dots]}")
         if model.speed:
-            ui.label(model.speed).classes("text-xs text-grey-8").tooltip(
+            ui.label(model.speed).classes("text-xs text-soft").tooltip(
                 f"About {model.speed_sec:.0f} s for a 3-minute song on this computer"
             )
 
@@ -47,13 +47,13 @@ def model_card(model: CatalogModel, on_change: Callable[[], None]) -> None:
         with ui.row().classes("w-full items-center no-wrap gap-2"):
             ui.label(model.name).classes("font-medium flex-1")
             if model.built_in:
-                ui.badge("Built in").props("outline color=grey-7")
+                ui.badge("Built in").props("outline color=muted")
             elif installed:
                 ui.badge("Installed").props("color=positive")
-        ui.label(model.description).classes("text-sm text-grey-8")
+        ui.label(model.description).classes("text-sm text-soft")
         if model.good_for:
             good_for_row(model)
-        with ui.row().classes("w-full items-center no-wrap gap-3 text-xs text-grey-7"):
+        with ui.row().classes("w-full items-center no-wrap gap-3 text-xs text-muted"):
             ui.label(f"Licence: {model.licence}")
             size = store.size_on_disk_mb(model) if installed else model.size_mb
             ui.label(f"Size: {format_size(size)}" if installed else f"Size: about {format_size(size)}")
@@ -81,7 +81,7 @@ def model_card(model: CatalogModel, on_change: Callable[[], None]) -> None:
                 f"{format_size(download.done / 1e6)} of {format_size(download.total / 1e6)}"
                 if download.total
                 else "Starting…"
-            ).classes("text-xs text-grey-7")
+            ).classes("text-xs text-muted")
         elif download and download.state == jobs.FAILED:
             ui.label(f"Download failed: {download.error}").classes("text-xs text-negative")
 

@@ -45,7 +45,7 @@ class RhythmTab(ui.column):
         self.clear()
         self._lines = None
         self._view = None
-        with self, ui.row().classes("w-full justify-center mt-12 items-center gap-2 text-grey-7"):
+        with self, ui.row().classes("w-full justify-center mt-12 items-center gap-2 text-muted"):
             ui.icon("timer", size="md")
             ui.label('No rhythm yet: use "Calculate rhythm…" in the track menu (top right).')
 

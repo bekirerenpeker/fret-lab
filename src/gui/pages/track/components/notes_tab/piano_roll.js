@@ -5,22 +5,21 @@
 // strip left of it (where the lanes have their mute buttons) shows the keys.
 // Right-click a note to hear it (or keep the right button down and move over notes): it lights up with its
 // name next to it while it sounds.
-// With editMarks (Quantized tab): hold H and move over notes to mark them as harmonics, X to hide them;
-// with Shift held as well, the marks are taken off. Python saves them when the key is let go.
+// With editMarks (Quantized tab): hold the harmonic key (H by default) and move over notes to mark them as
+// harmonics, the hide key (X) to hide them; with Shift held as well, the marks are taken off. The keys are set
+// in the app's Settings (markKeys). Python saves them when the key is let go.
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]); // pitch classes of the black keys (C = 0)
 const MIN_SPAN = 12; // show at least an octave
 const MARGIN = 2; // extra semitones above / below the notes found
-const NOTE_EDGE = "#ffffff"; // white line at each note start: the strongest contrast against the blue fill
 const PITCH_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const STROKE_MIN_PX = 6; // closer together than this: no stroke arrows (zoomed too far out)
-const HARMONIC_EDGE = "#ffea00"; // notes marked as harmonics: a bright yellow frame (with a dark rim around it)
-const HARMONIC_RIM = "#212121";
-const LIT_COLOR = "#00c853"; // a clicked note while it sounds
 const LIT_FADE_MS = 300; // fades out over its last this many ms
 const HIT_PX = 6; // a press / sweep hits the closest note within this distance of the mouse
 const HIDDEN_ALPHA = 0.3; // hidden notes are drawn see-through
-const MARK_KEYS = { KeyH: "harmonics", KeyX: "hidden" }; // key held -> the marks it paints
 const PAINT_STEP_PX = 3; // painting checks for notes every this many px along the mouse's path
+
+// colours come from the theme (gui/theme.py), read when drawing; redrawn when it changes
+const theme = (name) => window.fretlabColor(name);
 
 // a clicked note's name: a dark box with white text, its bottom left at (x, y), kept inside the canvas
 function litLabel(ctx, text, x, y, width) {
@@ -30,11 +29,11 @@ function litLabel(ctx, text, x, y, width) {
   const w = ctx.measureText(text).width + 10;
   const bx = Math.min(Math.max(0, x), width - w);
   const by = Math.max(0, y - 18);
-  ctx.fillStyle = "rgba(33, 33, 33, 0.92)";
+  ctx.fillStyle = theme("tooltip-bg");
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(bx, by, w, 16, 4); else ctx.rect(bx, by, w, 16);
   ctx.fill();
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = theme("tooltip-text");
   ctx.fillText(text, bx + 5, by + 8.5);
 }
 
@@ -42,8 +41,8 @@ function litLabel(ctx, text, x, y, width) {
 function strokeArrow(ctx, x, y0, y1, down, sure) {
   ctx.save();
   ctx.globalAlpha = sure ? 0.9 : 0.35;
-  ctx.strokeStyle = "#37474f";
-  ctx.fillStyle = "#37474f";
+  ctx.strokeStyle = theme("stroke-arrow");
+  ctx.fillStyle = theme("stroke-arrow");
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(x, y0);
@@ -76,7 +75,8 @@ export default {
     strokes: Array, // optional, flat: [start_sec, 1 down / -1 up, from the audio (0/1), ...]: arrows at the top
     harmonics: Array, // optional: per note 0/1, marked as a harmonic (drawn with a bright frame)
     hidden: Array, // optional: per note 0/1, hidden (drawn see-through)
-    editMarks: Boolean, // hold H / X (+ Shift) over notes to paint marks: emits "paint_marks" {kind, on, notes}
+    editMarks: Boolean, // hold a mark key (+ Shift) over notes to paint marks: emits "paint_marks" {kind, on, notes}
+    markKeys: Object, // the letter of each mark's key: {harmonics: "H", hidden: "X"}
   },
   data() {
     return { viewTime: 0, viewZoom: 1, viewSegments: [], hovered: null, marks: [], hides: [] };
@@ -112,10 +112,11 @@ export default {
       this.resizeObserver = new ResizeObserver(() => this.draw());
     }
     this.resizeObserver.observe(this.$refs.box);
-    this.painting = null; // while H / X is held: {kind, code, on, changed: Set of note indexes}
+    this.painting = null; // while a mark key is held: {kind, code, on, changed: Set of note indexes}
     this.mouse = null; // last mouse position over the canvas (client coordinates)
     this.onKeyDown = (e) => {
-      const kind = MARK_KEYS[e.code];
+      const keys = this.markKeys || {};
+      const kind = Object.keys(keys).find((k) => e.code === "Key" + keys[k]); // the marks this key paints
       if (!this.editMarks || !kind || e.repeat || this.painting || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target.closest("input, textarea, [contenteditable='true']")) return;
       if (!this.$el.offsetParent) return; // hidden tab
@@ -136,9 +137,12 @@ export default {
     this.onRollSweep = (e) => this.playAt(e.detail.clientX, e.detail.clientY, false);
     this.$el.addEventListener("rollpress", this.onRollPress);
     this.$el.addEventListener("rollsweep", this.onRollSweep);
+    this.onTheme = () => this.draw();
+    window.addEventListener("fretlab-theme", this.onTheme);
     this.draw();
   },
   unmounted() {
+    window.removeEventListener("fretlab-theme", this.onTheme);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onBlur);
@@ -189,7 +193,7 @@ export default {
       this.animateLit();
       return true;
     },
-    // while H / X is held: set the mark of the note near a screen point (shown at once)
+    // while a mark key is held: set the mark of the note near a screen point (shown at once)
     paintAt(clientX, clientY) {
       const p = this.painting;
       const i = this.noteNear(clientX, clientY);
@@ -235,7 +239,7 @@ export default {
       this.mouse = null;
     },
     // the note under the mouse; tooltip: its name with its instrument (when instruments are given) and its
-    // marks. Paints while H / X is held.
+    // marks. Paints while a mark key is held.
     hover(event) {
       const canvas = this.$refs.canvas;
       const l = this.layout;
@@ -264,7 +268,8 @@ export default {
         if (instrument) text += ` · ${instrument.name}`;
         if (this.marks[i / 4]) text += " · harmonic";
         if (this.hides[i / 4]) text += " · hidden";
-        if (this.editMarks) text += " (hold H: harmonic, X: hide; with Shift: undo)";
+        const keys = this.markKeys || {};
+        if (this.editMarks) text += ` (hold ${keys.harmonics}: harmonic, ${keys.hidden}: hide; with Shift: undo)`;
       }
       if (canvas.title !== text) canvas.title = text;
     },
@@ -315,7 +320,7 @@ export default {
       const hi = this.highPitch;
       const rowHeight = height / (hi - lo + 1);
       const rowY = (pitch) => (hi - pitch) * rowHeight;
-      const color = getComputedStyle(document.body).getPropertyValue("--q-primary").trim() || "#1976d2";
+      const color = theme("primary");
       const instruments = this.instruments || [];
       const noteInstruments = instruments.length > 1 ? this.noteInstruments || [] : [];
 
@@ -324,25 +329,25 @@ export default {
       if (keysWidth > 0) {
         ctx.font = `${Math.min(10, Math.max(7, rowHeight - 1))}px sans-serif`;
         ctx.textBaseline = "middle";
-        ctx.fillStyle = "#fafafa"; // white keys
+        ctx.fillStyle = theme("key-white");
         ctx.fillRect(0, 0, keysWidth, height);
         for (let p = lo; p <= hi; p++) {
           const pitchClass = ((p % 12) + 12) % 12;
           if (BLACK_KEYS.has(pitchClass)) { // black keys: shorter, like on a real keyboard
-            ctx.fillStyle = "#424242";
+            ctx.fillStyle = theme("key-black");
             ctx.fillRect(0, rowY(p), keysWidth * 0.6, rowHeight);
           } else if (pitchClass === 0 || pitchClass === 5) { // border under C and F (no black key between)
-            ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+            ctx.fillStyle = theme("key-border");
             ctx.fillRect(0, rowY(p) + rowHeight - 0.5, keysWidth, 0.5);
           }
           if (pitchClass === 0 && rowHeight >= 6) { // label every C: C2, C3, ...
-            ctx.fillStyle = "#616161";
+            ctx.fillStyle = theme("muted");
             ctx.textAlign = "right";
             ctx.fillText(`C${p / 12 - 1}`, keysWidth - 2, rowY(p) + rowHeight / 2);
             ctx.textAlign = "left";
           }
         }
-        ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+        ctx.fillStyle = theme("label-border");
         ctx.fillRect(keysWidth - 1, 0, 1, height);
       }
 
@@ -362,17 +367,17 @@ export default {
       // rows: black-key rows a bit darker, a line under every B (octave border)
       for (let p = lo; p <= hi; p++) {
         if (BLACK_KEYS.has(((p % 12) + 12) % 12)) {
-          ctx.fillStyle = "rgba(128, 128, 128, 0.10)";
+          ctx.fillStyle = theme("row-shade");
           ctx.fillRect(x0, rowY(p), areaWidth, rowHeight);
         }
         if (p % 12 === 0) {
-          ctx.fillStyle = "rgba(128, 128, 128, 0.35)";
+          ctx.fillStyle = theme("octave-line");
           ctx.fillRect(x0, rowY(p) + rowHeight - 1, areaWidth, 1);
         }
       }
 
       // before the start / after the end of the track
-      ctx.fillStyle = "rgba(128, 128, 128, 0.15)";
+      ctx.fillStyle = theme("outside");
       const songStartX = toX(0);
       const songEndX = toX(this.duration);
       if (songStartX > x0) ctx.fillRect(x0, 0, songStartX - x0, height);
@@ -406,15 +411,15 @@ export default {
         ctx.fillStyle = own === undefined ? color : instruments[own].color;
         ctx.fillRect(x, y, w, barHeight);
         if (w > 4) {
-          ctx.fillStyle = NOTE_EDGE;
+          ctx.fillStyle = theme("note-edge");
           ctx.fillRect(x, y, 2, barHeight); // start line
         }
         if (this.marks[i / 4]) { // a harmonic: a bright frame with a dark rim, clear on any background
           ctx.lineWidth = 3;
-          ctx.strokeStyle = HARMONIC_RIM;
+          ctx.strokeStyle = theme("harmonic-rim");
           ctx.strokeRect(x - 1.5, y - 1.5, w + 3, barHeight + 3);
           ctx.lineWidth = 2;
-          ctx.strokeStyle = HARMONIC_EDGE;
+          ctx.strokeStyle = theme("harmonic-edge");
           ctx.strokeRect(x - 1, y - 1, w + 2, barHeight + 2);
         }
       }
@@ -433,7 +438,7 @@ export default {
       }
 
       // playhead: the current time is always at the center
-      ctx.fillStyle = "#e53935";
+      ctx.fillStyle = theme("playhead");
       ctx.fillRect(Math.round(x0 + areaWidth / 2), 0, 2, height);
 
       // clicked notes sounding now: a glowing outline + their name
@@ -445,13 +450,13 @@ export default {
         const x = toX(notes[i]);
         const w = Math.max(2, (notes[i + 1] - notes[i]) / secPerPx - 1);
         const y = rowY(notes[i + 2]) + (rowHeight - barHeight) / 2;
-        ctx.shadowColor = LIT_COLOR;
+        ctx.shadowColor = theme("lit");
         ctx.shadowBlur = 10;
-        ctx.fillStyle = LIT_COLOR;
+        ctx.fillStyle = theme("lit");
         ctx.fillRect(x, y, w, barHeight);
         ctx.shadowBlur = 0;
         ctx.lineWidth = 2;
-        ctx.strokeStyle = "#ffffff";
+        ctx.strokeStyle = theme("lit-text");
         ctx.strokeRect(x - 1, y - 1, w + 2, barHeight + 2);
         const pitch = notes[i + 2];
         litLabel(ctx, PITCH_NAMES[((pitch % 12) + 12) % 12] + (Math.floor(pitch / 12) - 1), x, y - 2, x0 + areaWidth);

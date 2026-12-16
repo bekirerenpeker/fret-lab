@@ -36,7 +36,7 @@ async def notes_dialog(track: Track) -> None:
             "Runs a note model on this track; each region then turns its output into notes with its own "
             "settings (Notes tab)."
             + (f" Replaces the current notes (made with {current.name})." if current else "")
-        ).classes("text-sm text-grey-8")
+        ).classes("text-sm text-soft")
 
         @ui.refreshable
         def options() -> None:
@@ -45,17 +45,17 @@ async def notes_dialog(track: Track) -> None:
                 with (
                     ui.card()
                     .props("flat bordered")
-                    .classes("w-full cursor-pointer p-3" + (" bg-blue-1" if selected else ""))
+                    .classes("w-full cursor-pointer p-3" + (" bg-selected-bg" if selected else ""))
                     .on("click", lambda model=model: pick(model.id))
                 ):
                     with ui.row().classes("items-center no-wrap gap-2"):
                         ui.icon("radio_button_checked" if selected else "radio_button_unchecked").classes(
-                            "text-primary" if selected else "text-grey-6"
+                            "text-primary" if selected else "text-faint"
                         )
                         ui.label(model.name).classes("font-medium")
                         if model.id == DEFAULT_MODEL:
                             ui.badge("recommended for guitar").props("outline color=primary")
-                    ui.label(model.description).classes("text-sm text-grey-8")
+                    ui.label(model.description).classes("text-sm text-soft")
                     good_for_row(CATALOG[model.catalog_id])
                 if selected and model.generation is not None:
                     with ui.column().classes("w-full gap-2 px-3"):
@@ -80,7 +80,7 @@ async def notes_dialog(track: Track) -> None:
         )
         ui.label(
             "Each model has its own region settings: switching keeps the other model's settings for later."
-        ).classes("text-xs text-grey-7")
+        ).classes("text-xs text-muted")
         with ui.row().classes("w-full justify-end gap-2 mt-2"):
             ui.button("Cancel", on_click=dialog.close).props("flat")
             ui.button("Calculate", on_click=lambda: dialog.submit(chosen["model"]))

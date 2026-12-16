@@ -115,7 +115,7 @@ class NotesTab(ui.column):
     def _show_message(self) -> None:
         self.clear()
         self._has_view = False
-        with self, ui.row().classes("w-full justify-center mt-12 items-center gap-2 text-grey-7"):
+        with self, ui.row().classes("w-full justify-center mt-12 items-center gap-2 text-muted"):
             ui.icon("piano", size="md")
             ui.label('No notes yet: use "Calculate notes…" in the track menu (top right).')
 

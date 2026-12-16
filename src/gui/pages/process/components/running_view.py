@@ -28,7 +28,7 @@ def running_view(job: Job) -> None:
             ui.spinner(size="md")
             ui.label("Processing").classes("text-xl font-bold")
         ui.label().classes("text-lg").bind_text_from(job, "step_name")
-        ui.label().classes("text-sm text-grey-7").bind_text_from(job, "step_text")
+        ui.label().classes("text-sm text-muted").bind_text_from(job, "step_text")
         ui.linear_progress(show_value=False, size="12px").bind_value_from(job, "progress")
         with ui.row().classes("w-full justify-end"):
             cancel = ui.button("Cancel", icon="stop").props("flat color=negative")
@@ -36,7 +36,7 @@ def running_view(job: Job) -> None:
             if job.cancel_requested:
                 _cancel(job, cancel)
         ui.label("You can leave this page: processing keeps going in the background.").classes(
-            "text-xs text-grey-6"
+            "text-xs text-faint"
         )
 
 
@@ -61,7 +61,7 @@ def result_view(job: Job, on_back: Callable[[], None]) -> None:
                 ui.label(name)
         elif job.state == CANCELLED:
             with ui.row().classes("items-center gap-3"):
-                ui.icon("cancel", color="grey", size="md")
+                ui.icon("cancel", color="subtle", size="md")
                 ui.label("Cancelled").classes("text-xl font-bold")
             ui.label("Nothing was written.")
         elif job.state == FAILED:

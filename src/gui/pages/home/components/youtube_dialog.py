@@ -38,7 +38,7 @@ async def youtube_dialog(on_created: Callable[[], object]) -> None:
         ui.label("Create track from YouTube").classes("text-lg font-bold")
         ui.label(
             "Downloads the video's audio (only the audio) and makes a track of it, or of a part of it."
-        ).classes("text-sm text-grey-8")
+        ).classes("text-sm text-soft")
         url = ui.input("Video link", placeholder="https://www.youtube.com/watch?v=…").classes("w-full").props(
             "autofocus clearable"
         )
@@ -54,7 +54,7 @@ async def youtube_dialog(on_created: Callable[[], object]) -> None:
         ).tooltip(
             "Empty = the video's title. Can be renamed later in the track list."
         )
-        status = ui.label().classes("text-sm text-grey-8")
+        status = ui.label().classes("text-sm text-soft")
         progress = ui.linear_progress(show_value=False, size="8px").classes("w-full")
         error = ui.label().classes("text-sm text-negative whitespace-pre-line")
         for element in (status, progress, error):

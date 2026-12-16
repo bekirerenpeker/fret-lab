@@ -3,7 +3,7 @@ from nicegui import run, ui
 from core.actions.quantize import refresh_quantized
 from core.actions.track import load_track_metadata, track_exists
 from core.models.track import Track
-from gui import state
+from gui import state, theme
 from gui.pages.track.components.audio_tab.audio_tab import audio_tab
 from gui.pages.track.components.fretting_tab.fretting_tab import FrettingTab
 from gui.pages.track.components.notes_tab.notes_tab import NotesTab
@@ -70,6 +70,7 @@ def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab, QuantizedTab, SheetMu
 
 @ui.page("/track/{track_id}")
 def track_details(track_id: str) -> None:
+    theme.setup()
     if state.project_folder is None or not track_exists(state.project_folder, track_id):
         ui.navigate.to("/")
         return

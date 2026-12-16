@@ -39,7 +39,7 @@ def _job_status(track: Track) -> None:
     if job is None or job.state != jobs.RUNNING:
         return
     with ui.row().classes("items-center gap-2 no-wrap"):
-        ui.label(f"{job.name}…").classes("text-sm text-grey-7")
+        ui.label(f"{job.name}…").classes("text-sm text-muted")
         ui.linear_progress(show_value=False, size="8px").classes("w-40").bind_value_from(job, "step_fraction")
         ui.button(icon="close", on_click=lambda: _confirm_cancel(job)).props("flat round dense size=sm").tooltip(
             "Cancel"

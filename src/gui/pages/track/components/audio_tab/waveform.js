@@ -2,6 +2,9 @@
 // Props come from waveform.py; peaks are ints in -127..127, one min/max pair per chunk.
 // Inside an AudioView (audio_view.js) the view (time + zoom) comes from the wrapper instead
 // of the time/zoom props, so all lanes stay in sync without going through Python.
+// colours come from the theme (gui/theme.py), read when drawing; redrawn when it changes
+const theme = (name) => window.fretlabColor(name);
+
 export default {
   template: `
     <div ref="box" data-waveform :style="{ position: 'relative', width: '100%', minWidth: 0, height: height + 'px' }">
@@ -44,9 +47,12 @@ export default {
     }
     this.resizeObserver = new ResizeObserver(() => this.draw());
     this.resizeObserver.observe(this.$refs.box);
+    this.onTheme = () => this.draw();
+    window.addEventListener("fretlab-theme", this.onTheme);
     this.draw();
   },
   unmounted() {
+    window.removeEventListener("fretlab-theme", this.onTheme);
     this.resizeObserver.disconnect();
     if (this.host) this.host.removeEventListener("viewchange", this.onView);
   },
@@ -69,13 +75,13 @@ export default {
 
       const mid = height / 2;
       const scale = mid / 127;
-      const color = getComputedStyle(document.body).getPropertyValue("--q-primary").trim() || "#1976d2";
+      const color = theme("primary");
       const visible = this.duration / this.viewZoom; // seconds across the width
       const start = this.viewTime - visible / 2; // seconds at the left edge (can be < 0)
       const secPerPx = visible / width;
 
       // shade the parts of the view that are before the start / after the end of the track
-      ctx.fillStyle = "rgba(128, 128, 128, 0.15)";
+      ctx.fillStyle = theme("outside");
       const songStartX = (0 - start) / secPerPx;
       const songEndX = (this.duration - start) / secPerPx;
       if (songStartX > 0) ctx.fillRect(0, 0, Math.min(songStartX, width), height);
@@ -119,7 +125,7 @@ export default {
       }
 
       // playhead: the current time is always at the center
-      ctx.fillStyle = "#e53935";
+      ctx.fillStyle = theme("playhead");
       ctx.fillRect(Math.round(width / 2), 0, 2, height);
     },
   },

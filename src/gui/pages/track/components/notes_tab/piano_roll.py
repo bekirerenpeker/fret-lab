@@ -1,6 +1,7 @@
 from nicegui import ui
 
 from core.models.note import Instrument, Note
+from gui import settings
 
 
 def flat_notes(notes: list[Note]) -> list[float]:
@@ -49,10 +50,11 @@ class PianoRoll(ui.element, component="piano_roll.js"):
         self._props["hidden"] = flags
 
     def edit_marks(self, on_paint) -> None:
-        """Let holding H / X over notes mark them as harmonics / hidden (with Shift: unmark). Shown at once; when
-        the key is let go on_paint(kind, on, [(start_sec, pitch), ...]) is called with kind "harmonics" / "hidden"
-        and the notes changed."""
+        """Let holding the harmonic / hide key (Settings; H / X by default) over notes mark them as harmonics /
+        hidden (with Shift: unmark). Shown at once; when the key is let go on_paint(kind, on, [(start_sec, pitch),
+        ...]) is called with kind "harmonics" / "hidden" and the notes changed."""
         self._props["editMarks"] = True
+        self._props["markKeys"] = {"harmonics": settings.harmonic_shortcut(), "hidden": settings.hide_shortcut()}
         self.on(
             "paint_marks",
             lambda e: on_paint(e.args["kind"], e.args["on"], [(n[0], n[1]) for n in e.args["notes"]]),

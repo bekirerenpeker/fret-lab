@@ -14,15 +14,17 @@ const HAND_LANE = 20; // px below the strings: the hand position
 const NUMBERS_MIN_PX_PER_SEC = 50; // zoomed out further: fret numbers become small marks
 const HOVER_PX = 8; // how close to a fret number / mark counts as on it
 const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-const LEFT_OUT_COLOR = "#e53935";
 const STROKE_MIN_PX = 6; // closer together than this: no stroke arrows (zoomed too far out)
+
+// colours come from the theme (gui/theme.py), read when drawing; redrawn when it changes
+const theme = (name) => window.fretlabColor(name);
 
 // a stroke direction arrow: a stem from y0 to y1 with the head at the end it points to (down = towards y1)
 function strokeArrow(ctx, x, y0, y1, down, sure) {
   ctx.save();
   ctx.globalAlpha = sure ? 0.9 : 0.35;
-  ctx.strokeStyle = "#37474f";
-  ctx.fillStyle = "#37474f";
+  ctx.strokeStyle = theme("stroke-arrow");
+  ctx.fillStyle = theme("stroke-arrow");
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(x, y0);
@@ -45,10 +47,6 @@ const BOARD_STRING = 12; // px between strings
 const BOARD_NUMBERS = 14; // px under the board: fret numbers
 const BOARD_OPEN_ROOM = 18; // px left of the nut: open-string marks
 const INLAYS = [3, 5, 7, 9, 12, 15, 17, 19, 21, 24];
-const PLAYED_COLOR = "#ff6d00"; // strings / dots of the notes just played
-const RINGING_COLOR = "#1e88e5"; // still ringing from before
-const IDLE_STRING = "rgba(97, 97, 97, 0.55)";
-const LIT_COLOR = "#00c853"; // a clicked note while it sounds
 const LIT_FADE_MS = 300; // fades out over its last this many ms
 const LIT_VELOCITY = 0.8; // the roll has no velocities: clicked notes play at this one
 const HIT_PX = 6; // a press / sweep hits the closest fret number within this distance of its box
@@ -66,7 +64,7 @@ export default {
         <canvas ref="canvas" style="position: absolute; inset: 0; width: 100%; height: 100%"></canvas>
         <div v-if="hover" class="text-caption"
              :style="{ position: 'absolute', left: hover.x + 'px', top: hover.y + 'px', pointerEvents: 'none',
-                       background: 'rgba(33, 33, 33, 0.92)', color: 'white', padding: '2px 6px', borderRadius: '4px',
+                       background: 'var(--q-tooltip-bg)', color: 'var(--q-tooltip-text)', padding: '2px 6px', borderRadius: '4px',
                        whiteSpace: 'nowrap', zIndex: 10 }">{{ hover.text }}</div>
       </div>
     </div>
@@ -129,9 +127,12 @@ export default {
     this.onRollSweep = (e) => this.playAt(e.detail.clientX, e.detail.clientY, false);
     this.$refs.box.addEventListener("rollpress", this.onRollPress);
     this.$refs.box.addEventListener("rollsweep", this.onRollSweep);
+    this.onTheme = () => this.draw();
+    window.addEventListener("fretlab-theme", this.onTheme);
     this.draw();
   },
   unmounted() {
+    window.removeEventListener("fretlab-theme", this.onTheme);
     this.resizeObserver.disconnect();
     this.$refs.box.removeEventListener("rollpress", this.onRollPress);
     this.$refs.box.removeEventListener("rollsweep", this.onRollSweep);
@@ -183,25 +184,25 @@ export default {
       const n = this.count;
       const names = this.strings || [];
       const stringsBottom = LEFT_STRIP + n * STRING_LANE;
-      const color = getComputedStyle(document.body).getPropertyValue("--q-primary").trim() || "#1976d2";
+      const color = theme("primary");
 
       // ----- labels (left strip): tuning per string, "hand", the capo -----
       const labelWidth = Math.max(0, x0 - 4);
       if (labelWidth > 0) {
-        ctx.fillStyle = "#fafafa";
+        ctx.fillStyle = theme("label-bg");
         ctx.fillRect(0, 0, labelWidth, height);
         ctx.font = "11px sans-serif";
         ctx.textBaseline = "middle";
         ctx.textAlign = "right";
-        ctx.fillStyle = "#424242";
+        ctx.fillStyle = theme("soft");
         for (let s = 1; s <= n; s++) {
           const name = names[n - s];
           if (name) ctx.fillText(name, labelWidth - 4, this.laneY(s));
         }
-        ctx.fillStyle = "#757575";
+        ctx.fillStyle = theme("faint");
         ctx.fillText("hand", labelWidth - 4, stringsBottom + HAND_LANE / 2);
         if (this.capo) ctx.fillText(`capo ${this.capo}`, labelWidth - 4, LEFT_STRIP / 2 + 1);
-        ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+        ctx.fillStyle = theme("label-border");
         ctx.fillRect(labelWidth - 1, 0, 1, height);
       }
 
@@ -214,7 +215,7 @@ export default {
       const tLast = start + visible;
 
       // before the start / after the end of the track
-      ctx.fillStyle = "rgba(128, 128, 128, 0.15)";
+      ctx.fillStyle = theme("outside");
       const songStartX = toX(0);
       const songEndX = toX(this.duration);
       if (songStartX > x0) ctx.fillRect(x0, 0, songStartX - x0, height);
@@ -233,12 +234,12 @@ export default {
 
       // string lines (lower strings a bit thicker, like real strings)
       for (let s = 1; s <= n; s++) {
-        ctx.fillStyle = "rgba(97, 97, 97, 0.55)";
+        ctx.fillStyle = theme("string");
         const thick = 1 + (s - 1) / Math.max(1, n - 1);
         ctx.fillRect(x0, Math.round(this.laneY(s) - thick / 2), areaWidth, thick);
       }
       // the hand lane's border
-      ctx.fillStyle = "rgba(0, 0, 0, 0.15)";
+      ctx.fillStyle = theme("lane-border");
       ctx.fillRect(x0, stringsBottom, areaWidth, 1);
 
       const notes = this.notes || [];
@@ -272,16 +273,16 @@ export default {
         }
         const text = notes[i + 5] & 6 ? `<${notes[i + 3]}>` : String(notes[i + 3]);
         const w = ctx.measureText(text).width + 4;
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = theme("fret-box");
         ctx.fillRect(x - w / 2, y - 8, w, 16);
-        ctx.fillStyle = notes[i + 5] & 4 ? "#1565c0" : "#212121"; // fretted harmonics in blue
+        ctx.fillStyle = notes[i + 5] & 4 ? theme("fret-harmonic") : theme("fret-text"); // fretted harmonics in blue
         ctx.fillText(text, x, y + 1);
       }
 
       // hammer-ons, pull-offs, slides: "h" / "p" / "/" / "\" between the two notes, just above their string
       if (numbers) {
         ctx.font = "italic bold 11px sans-serif";
-        ctx.fillStyle = "#6a1b9a";
+        ctx.fillStyle = theme("legato");
         for (let i = 0; i < notes.length; i += 6) {
           const kind = notes[i + 5] & 56;
           if (!kind || notes[i] < tFirst - 1 || notes[i] > tLast + 1) continue;
@@ -306,7 +307,7 @@ export default {
 
       // left-out notes: red marks in the strip above the strings
       const leftOut = this.left_out || [];
-      ctx.fillStyle = LEFT_OUT_COLOR;
+      ctx.fillStyle = theme("left-out");
       for (let i = 0; i < leftOut.length; i += 4) {
         const s = leftOut[i];
         if (s < tFirst - 1 || s > tLast) continue;
@@ -335,13 +336,13 @@ export default {
         if (z >= tFirst && a <= tLast) {
           const xa = toX(a);
           const xb = toX(z);
-          ctx.fillStyle = fretted ? "rgba(25, 118, 210, 0.12)" : "rgba(128, 128, 128, 0.08)";
+          ctx.fillStyle = fretted ? theme("hand") : theme("hand-open");
           ctx.fillRect(xa, stringsBottom + 2, Math.max(1, xb - xa - 1), HAND_LANE - 4);
-          ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+          ctx.fillStyle = theme("hand-edge");
           ctx.fillRect(xa, stringsBottom + 2, 1, HAND_LANE - 4);
           const label = fretted ? `${hand[b + 1]}-${hand[b + 2]}` : "open";
           if (xb - xa > ctx.measureText(label).width + 8) {
-            ctx.fillStyle = fretted ? "#424242" : "#9e9e9e";
+            ctx.fillStyle = fretted ? theme("soft") : theme("subtle");
             ctx.textAlign = "left";
             ctx.fillText(label, Math.max(xa, x0) + 4, stringsBottom + HAND_LANE / 2);
           }
@@ -350,7 +351,7 @@ export default {
       }
 
       // playhead: the current time is always at the center
-      ctx.fillStyle = "#e53935";
+      ctx.fillStyle = theme("playhead");
       ctx.fillRect(Math.round(x0 + areaWidth / 2), 0, 2, height);
 
       // clicked notes sounding now: their fret number glowing + their name above it
@@ -364,12 +365,12 @@ export default {
         const y = this.laneY(notes[i + 2]);
         const text = notes[i + 5] & 6 ? `<${notes[i + 3]}>` : String(notes[i + 3]);
         const w = Math.max(16, ctx.measureText(text).width + 8);
-        ctx.shadowColor = LIT_COLOR;
+        ctx.shadowColor = theme("lit");
         ctx.shadowBlur = 10;
-        ctx.fillStyle = LIT_COLOR;
+        ctx.fillStyle = theme("lit");
         this.roundRect(ctx, x - w / 2, y - 9, w, 18, 4);
         ctx.shadowBlur = 0;
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = theme("lit-text");
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(text, x, y + 1);
@@ -386,9 +387,9 @@ export default {
       const w = ctx.measureText(text).width + 10;
       const bx = Math.min(x, right - w);
       const by = Math.max(0, y - 16);
-      ctx.fillStyle = "rgba(33, 33, 33, 0.92)";
+      ctx.fillStyle = theme("tooltip-bg");
       this.roundRect(ctx, bx, by, w, 16, 4);
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = theme("tooltip-text");
       ctx.fillText(text, bx + 5, by + 8.5);
     },
     litText(i) { // "A3 · string 3, fret 2"
@@ -488,24 +489,24 @@ export default {
       // labels: the tuning, as the roll below
       const labelWidth = Math.max(0, x0 - 4);
       if (labelWidth > 0) {
-        ctx.fillStyle = "#fafafa";
+        ctx.fillStyle = theme("label-bg");
         ctx.fillRect(0, 0, labelWidth, height);
         ctx.font = "10px sans-serif";
         ctx.textBaseline = "middle";
         ctx.textAlign = "right";
-        ctx.fillStyle = "#424242";
+        ctx.fillStyle = theme("soft");
         for (let s = 1; s <= n; s++) {
           const name = names[n - s];
           if (name) ctx.fillText(name, labelWidth - 4, y(s));
         }
-        ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+        ctx.fillStyle = theme("label-border");
         ctx.fillRect(labelWidth - 1, 0, 1, height);
       }
 
       // the board, inlays, frets, nut, fret numbers
-      ctx.fillStyle = "#f4efe8";
+      ctx.fillStyle = theme("board");
       ctx.fillRect(left, top, right - left, bottom - top);
-      ctx.fillStyle = "rgba(0, 0, 0, 0.13)";
+      ctx.fillStyle = theme("inlay");
       for (const f of INLAYS) {
         if (f > maxFret) continue;
         const cy = (top + bottom) / 2;
@@ -515,14 +516,14 @@ export default {
           ctx.fill();
         }
       }
-      ctx.fillStyle = "rgba(0, 0, 0, 0.3)";
+      ctx.fillStyle = theme("fret-wire");
       for (let f = 1; f <= maxFret; f++) ctx.fillRect(Math.round(wire(f)), top, 1.5, bottom - top);
-      ctx.fillStyle = "#424242";
+      ctx.fillStyle = theme("nut");
       ctx.fillRect(left - 3, top, 3, bottom - top);
       ctx.font = "10px sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = "#757575";
+      ctx.fillStyle = theme("faint");
       for (const f of INLAYS) if (f <= maxFret) ctx.fillText(String(f), middle(f), bottom + BOARD_NUMBERS / 2 + 1);
 
       // what the hand does now
@@ -550,14 +551,14 @@ export default {
       if (index >= 0 && hand[index * 4 + 3]) { // the hand: from the index finger's fret to the highest it reaches
         const a = wire(hand[index * 4 + 1] + capo - 1);
         const b = wire(Math.min(hand[index * 4 + 2] + capo, maxFret));
-        ctx.fillStyle = "rgba(25, 118, 210, 0.10)";
+        ctx.fillStyle = theme("hand-area");
         ctx.fillRect(a, top, b - a, bottom - top);
-        ctx.strokeStyle = "rgba(25, 118, 210, 0.45)";
+        ctx.strokeStyle = theme("hand-area-edge");
         ctx.lineWidth = 1;
         ctx.strokeRect(a + 0.5, top + 0.5, b - a - 1, bottom - top - 1);
       }
       if (capo) { // the capo: a bar across every string just behind its fret
-        ctx.fillStyle = "#37474f";
+        ctx.fillStyle = theme("capo");
         this.roundRect(ctx, wire(capo) - 6, top - 2, 5, bottom - top + 4, 2);
       }
 
@@ -583,15 +584,15 @@ export default {
       // strings: idle grey; the sounding part (from the fret / the nut / the capo to the bridge) in color
       for (let s = 1; s <= n; s++) {
         const thick = 1 + (s - 1) / Math.max(1, n - 1);
-        ctx.fillStyle = IDLE_STRING;
+        ctx.fillStyle = theme("string");
         ctx.fillRect(left, Math.round(y(s) - thick / 2), right - left, thick);
         const sound = sounding.get(s);
         if (!sound) continue;
         const from = sound.fret > 0 && !sound.harmonic ? wire(sound.fret + capo) : wire(capo);
         ctx.save();
-        ctx.fillStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
+        ctx.fillStyle = sound.played ? theme("played") : theme("ringing");
         ctx.globalAlpha = sound.played ? 1 : 0.7;
-        if (sound.played) { ctx.shadowColor = PLAYED_COLOR; ctx.shadowBlur = 6; }
+        if (sound.played) { ctx.shadowColor = theme("played"); ctx.shadowBlur = 6; }
         ctx.fillRect(from, y(s) - (thick + 1.5) / 2, right - from, thick + 1.5);
         ctx.restore();
       }
@@ -603,10 +604,10 @@ export default {
       };
       const barre = shape[0] || [];
       if (barre.length === 3) {
-        bar(barre[0], barre[1], barre[2], 12, "rgba(55, 71, 79, 0.55)");
-        fingerLabel(barre[1], barre[0], middle(barre[0] + capo), y(barre[1]), "white");
+        bar(barre[0], barre[1], barre[2], 12, theme("barre"));
+        fingerLabel(barre[1], barre[0], middle(barre[0] + capo), y(barre[1]), theme("finger-text"));
       }
-      for (const p of shape[1] || []) bar(p[0], p[1], p[2], 9, "rgba(55, 71, 79, 0.4)");
+      for (const p of shape[1] || []) bar(p[0], p[1], p[2], 9, theme("partial-barre"));
 
       // pressed frets: dots (just played solid, ringing from before fainter); open strings: a ring at the nut
       for (const [string, sound] of sounding) {
@@ -616,26 +617,26 @@ export default {
           const x = wire(sound.fret + capo);
           const yy = y(string);
           ctx.moveTo(x, yy - 5.5); ctx.lineTo(x + 5.5, yy); ctx.lineTo(x, yy + 5.5); ctx.lineTo(x - 5.5, yy); ctx.closePath();
-          ctx.strokeStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
+          ctx.strokeStyle = sound.played ? theme("played") : theme("ringing");
           ctx.lineWidth = 2;
           ctx.stroke();
         } else if (sound.fret > 0) {
           ctx.arc(middle(sound.fret + capo), y(string), 5.5, 0, 2 * Math.PI);
-          ctx.fillStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
+          ctx.fillStyle = sound.played ? theme("played") : theme("ringing");
           ctx.fill();
-          fingerLabel(string, sound.fret, middle(sound.fret + capo), y(string), "white");
+          fingerLabel(string, sound.fret, middle(sound.fret + capo), y(string), theme("finger-text"));
           if (sound.touched && sound.fret + 12 + capo <= maxFret) { // the touch point: a diamond on the wire 12 frets up
             const x = wire(sound.fret + 12 + capo);
             const yy = y(string);
             ctx.beginPath();
             ctx.moveTo(x, yy - 5.5); ctx.lineTo(x + 5.5, yy); ctx.lineTo(x, yy + 5.5); ctx.lineTo(x - 5.5, yy); ctx.closePath();
-            ctx.strokeStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
+            ctx.strokeStyle = sound.played ? theme("played") : theme("ringing");
             ctx.lineWidth = 2;
             ctx.stroke();
           }
         } else {
           ctx.arc(capo ? wire(capo) - 12 : left - 9, y(string), 3.5, 0, 2 * Math.PI);
-          ctx.strokeStyle = sound.played ? PLAYED_COLOR : RINGING_COLOR;
+          ctx.strokeStyle = sound.played ? theme("played") : theme("ringing");
           ctx.lineWidth = 2;
           ctx.stroke();
         }
@@ -654,9 +655,9 @@ export default {
         if (barre.length === 3 && fret === barre[0] && string >= barre[1] && string <= barre[2]) continue;
         ctx.beginPath();
         ctx.arc(middle(fret + capo), y(string), 5.5, 0, 2 * Math.PI);
-        ctx.fillStyle = "rgba(30, 136, 229, 0.35)";
+        ctx.fillStyle = theme("held");
         ctx.fill();
-        fingerLabel(string, fret, middle(fret + capo), y(string), "#0d47a1");
+        fingerLabel(string, fret, middle(fret + capo), y(string), theme("held-text"));
       }
 
       // clicked notes sounding now: their string from the fret to the bridge + the fret (or the node) lit up
@@ -669,9 +670,9 @@ export default {
         const thick = 1 + (string - 1) / Math.max(1, n - 1);
         ctx.save();
         ctx.globalAlpha = Math.min(1, (until - now) / LIT_FADE_MS);
-        ctx.shadowColor = LIT_COLOR;
+        ctx.shadowColor = theme("lit");
         ctx.shadowBlur = 8;
-        ctx.fillStyle = LIT_COLOR;
+        ctx.fillStyle = theme("lit");
         const from = fret > 0 && !harmonic ? wire(fret + capo) : wire(capo);
         ctx.fillRect(from, y(string) - (thick + 2) / 2, right - from, thick + 2);
         ctx.beginPath();

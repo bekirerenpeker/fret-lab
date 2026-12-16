@@ -173,7 +173,7 @@ class QuantizedTab(ui.column):
         self.clear()
         self._view = self._roll = self._lines = self._sidebar = None
         self._message = (notes_missing, rhythm_missing)
-        with self, ui.column().classes("w-full items-center mt-12 gap-2 text-grey-7"):
+        with self, ui.column().classes("w-full items-center mt-12 gap-2 text-muted"):
             if notes_missing:
                 with ui.row().classes("items-center gap-2"):
                     ui.icon("piano", size="md")

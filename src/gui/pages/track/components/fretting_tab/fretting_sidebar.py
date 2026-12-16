@@ -77,7 +77,7 @@ class FrettingSidebar:
                 "Preferences per region, top region first. Notes played together use the region of the first "
                 'one. Changes are used the next time it is calculated ("Calculate again" above). Regions are '
                 "edited in the Audio tab."
-            ).classes("text-xs text-grey-7")
+            ).classes("text-xs text-muted")
             for region in self.regions:
                 self._region_item(region)
 
@@ -101,14 +101,14 @@ class FrettingSidebar:
                 ui.label(f"natural harmonics ({nodes}): {self.harmonics[0]} placed").classes("text-sm")
             if setup.fretted_harmonics:
                 ui.label(f"fretted harmonics: {self.harmonics[1]} placed").classes("text-sm")
-            ui.label('Change it with "Calculate fretting…" in the track menu.').classes("text-xs text-grey-7")
+            ui.label('Change it with "Calculate fretting…" in the track menu.').classes("text-xs text-muted")
 
     def _region_item(self, region: Region) -> None:
         with ui.card().props("flat bordered").classes("w-full p-0"), self._expansion(region.guid) as item:
             with item.add_slot("header"), ui.row().classes("w-full items-center no-wrap gap-2"):
                 ui.element("div").classes("rounded shrink-0").style(
                     f"width: 20px; height: 20px; background: {region.color};"
-                    " border: 1px solid rgba(0, 0, 0, 0.2)"
+                    " border: 1px solid var(--q-swatch-border)"
                 )
                 ui.label(region.name).classes("flex-1 ellipsis")
             with ui.column().classes("w-full gap-1 px-1"):

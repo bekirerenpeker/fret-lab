@@ -8,14 +8,12 @@ from core.actions.region import flatten_regions
 from core.actions.track import get_track_audio_file, load_track_metadata, track_exists
 from core.models.region import Region
 from core.models.track import Track
-from gui import state
+from gui import settings, state
 
 SPESSASYNTH_FOLDER = Path(__file__).resolve().parents[4] / "static" / "spessasynth"  # gui/static/spessasynth
 app.add_static_files("/spessasynth", SPESSASYNTH_FOLDER)
 SOUNDFONT_FOLDER = Path(__file__).resolve().parents[4] / "static" / "soundfont"  # GeneralUser GS, for the synth
 app.add_static_files("/soundfont", SOUNDFONT_FOLDER)
-INSTRUMENT_KEY = "synth_instrument"  # in app.storage.general: the synth's General MIDI program, app-wide
-SPEED_KEY = "playback_speed"  # in app.storage.general: the players' speed, app-wide
 
 
 @app.get("/track-audio/{track_id}")
@@ -56,13 +54,18 @@ class AudioView(ui.element, component="audio_view.js"):
         self._props["min_visible"] = min_visible
         self._props["audio_url"] = f"/track-audio/{track.guid}"
         self._props["channels"] = track.audio.channels
-        self._props["initial_speed"] = app.storage.general.get(SPEED_KEY, 1.0)
-        self.on("speed", lambda e: app.storage.general.update({SPEED_KEY: float(e.args)}))
+        self._props["initial_speed"] = settings.speed()  # app-wide (Settings), changed here too
+        self.on("speed", lambda e: app.storage.general.update({settings.SPEED_KEY: float(e.args)}))
         self._props["synth_enabled"] = synth  # show the audio / synth toggle (notes tab)
         self._props["synth_notes"] = []
-        self._props["initial_instrument"] = app.storage.general.get(INSTRUMENT_KEY)
-        self.on("instrument", lambda e: app.storage.general.update({INSTRUMENT_KEY: int(e.args)}))
+        self._props["instruments"] = [{"program": k, "label": v} for k, v in settings.INSTRUMENTS.items()]
+        self._props["initial_instrument"] = settings.instrument()
+        self.on("instrument", lambda e: app.storage.general.update({settings.INSTRUMENT_KEY: int(e.args)}))
         self._props["metronome_enabled"] = metronome  # show the metronome toggle + volume (rhythm tab)
+        self._props["initial_metronome_volume"] = settings.metronome_volume()
+        self.on(
+            "metronome_volume", lambda e: app.storage.general.update({settings.METRONOME_VOLUME_KEY: float(e.args)})
+        )
         self._props["click_beats"] = []
         self._props["click_downbeats"] = []
         self.set_regions(regions or [])

@@ -69,7 +69,7 @@ class StepCard(ui.card):
             ui.label(slot.name).classes("text-lg font-bold")
             help_icon(slot.tip)
             if step is None:
-                ui.badge("Coming later").props("outline color=grey")
+                ui.badge("Coming later").props("outline color=subtle")
             ui.space()
             switch = ui.switch(
                 value=self.config.enabled and step is not None,
@@ -77,7 +77,7 @@ class StepCard(ui.card):
             )
             if step is None:
                 switch.disable()
-        ui.label(slot.description).classes("text-sm text-grey-7")
+        ui.label(slot.description).classes("text-sm text-muted")
 
         if step is None:
             return
@@ -100,7 +100,7 @@ class StepCard(ui.card):
                     "option",
                     f"""
                     <q-item v-bind="props.itemProps" style="max-width: 384px"
-                        :class="{{ 'text-grey-6': ({missing}).includes(props.opt.label) }}">
+                        :class="{{ 'text-faint': ({missing}).includes(props.opt.label) }}">
                       <q-item-section>
                         <q-item-label>{{{{ props.opt.label }}}}</q-item-label>
                         <q-item-label caption v-if="({missing}).includes(props.opt.label)"

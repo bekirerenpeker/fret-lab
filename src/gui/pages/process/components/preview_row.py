@@ -105,7 +105,7 @@ class PreviewRow(ui.row):
             if stale:
                 button.classes("opacity-50")
         if outputs and stale:
-            ui.badge("stale", color="grey-6").props("outline").tooltip(
+            ui.badge("stale", color="faint").props("outline").tooltip(
                 "Out of date: this card's settings, a card's above it or the preview time changed since. "
                 "Still playable; calculate again for the current settings."
             )

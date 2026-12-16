@@ -24,7 +24,7 @@ async def rhythm_dialog(track: Track) -> None:
         ui.label(
             "Finds the beats and bars of this track."
             + (" Replaces its current rhythm." if current else "")
-        ).classes("text-sm text-grey-8")
+        ).classes("text-sm text-soft")
         settings_form(RhythmSettings, values, values.update, on_reset=values.clear)
 
         with ui.row().classes("w-full items-center no-wrap gap-2 mt-2"):
@@ -46,7 +46,7 @@ async def rhythm_dialog(track: Track) -> None:
             ui.button("Calculate", on_click=lambda: dialog.submit(track))
         if not same_timing:
             ui.label("No other track has the same length, so there is nothing to copy from.").classes(
-                "text-xs text-grey-7"
+                "text-xs text-muted"
             )
 
     chosen: Track | None = await dialog

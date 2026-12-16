@@ -21,7 +21,7 @@ def models_dialog(on_close: Callable[[], object] | None = None) -> None:
         ui.label(
             "Models are downloaded here and can be deleted again. A track's notes and processed tracks stay "
             "when their model is deleted; only running it again needs it installed."
-        ).classes("text-sm text-grey-8")
+        ).classes("text-sm text-soft")
 
         with ui.tabs().classes("w-full").props("align=left") as tabs:
             notes_tab = ui.tab("Note extraction")
@@ -36,7 +36,7 @@ def models_dialog(on_close: Callable[[], object] | None = None) -> None:
         @ui.refreshable
         def separation_cards() -> None:
             for group in SEPARATION_GROUPS:
-                ui.label(group).classes("text-sm font-bold text-grey-8 mt-2")
+                ui.label(group).classes("text-sm font-bold text-soft mt-2")
                 for model in CATALOG.values():
                     if model.kind == SEPARATION and model.group == group:
                         model_card(model, refresh)

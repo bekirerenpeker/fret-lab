@@ -7,7 +7,7 @@ from core.actions.track import load_track_metadata, track_exists
 from core.models.track import Track
 from core.processing.models import BEFORE, SEPARATION, ChainConfig, SlotConfig
 from core.processing.registry import SLOTS
-from gui import jobs, state
+from gui import jobs, state, theme
 from gui.pages.process.components.preview_row import PreviewContext, PreviewPlayer, refresh_preview_rows
 from gui.pages.process.components.process_header import process_header
 from gui.pages.process.components.run_bar import run_bar
@@ -66,6 +66,7 @@ def _chain_cards(
 
 @ui.page("/track/{track_id}/process")
 def process_page(track_id: str) -> None:
+    theme.setup()
     if state.project_folder is None or not track_exists(state.project_folder, track_id):
         ui.navigate.to("/")
         return

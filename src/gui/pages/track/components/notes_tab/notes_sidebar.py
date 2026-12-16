@@ -95,22 +95,22 @@ class NotesSidebar:
             self._cleanup_item()
             ui.label(
                 f"Per region, top region first ({self.model.name} settings). Regions are edited in the Audio tab."
-            ).classes("text-xs text-grey-7 mt-2")
+            ).classes("text-xs text-muted mt-2")
             for region in self.regions:
                 self._region_item(region)
 
     def _model_row(self) -> None:
         with ui.row().classes("w-full items-center no-wrap gap-2 text-sm"):
-            ui.icon("memory", size="20px").classes("text-grey-7")
-            ui.label("Notes from:").classes("text-grey-7")
+            ui.icon("memory", size="20px").classes("text-muted")
+            ui.label("Notes from:").classes("text-muted")
             ui.label(self.model.name).classes("font-medium flex-1 ellipsis")
-            ui.icon("info_outline", size="18px").classes("text-grey-6 cursor-help").tooltip(
+            ui.icon("info_outline", size="18px").classes("text-faint cursor-help").tooltip(
                 f"{self.model.description} To use another model, run \"Calculate notes…\" from the track "
                 "menu again. Each model keeps its own region settings."
             ).props("max-width=320px")
         if self.model.generation is not None:
             values = class_from_dict(self.model.generation, self.generation)
-            with ui.column().classes("w-full gap-0 pl-7 text-xs text-grey-7"):
+            with ui.column().classes("w-full gap-0 pl-7 text-xs text-muted"):
                 for f in dataclasses.fields(self.model.generation):
                     label = f.metadata.get("ui", {}).get("label", f.name)
                     value = getattr(values, f.name)
@@ -125,9 +125,9 @@ class NotesSidebar:
         single = len(self.instruments) == 1  # drawn in the usual note colour
         with ui.card().props("flat bordered").classes("w-full px-2 py-1 gap-0"):
             with ui.row().classes("w-full items-center no-wrap gap-2 py-1"):
-                ui.icon("queue_music", size="20px").classes("text-grey-7")
+                ui.icon("queue_music", size="20px").classes("text-muted")
                 ui.label("Instruments").classes("flex-1")
-                ui.icon("info_outline", size="18px").classes("text-grey-6 cursor-help").tooltip(
+                ui.icon("info_outline", size="18px").classes("text-faint cursor-help").tooltip(
                     "The instruments the model found. Switched-off ones are left out of the notes, so the "
                     "next steps (Quantized, Sheet Music, Fretting, Tab) work as if they weren't there."
                 ).props("max-width=320px")
@@ -154,8 +154,8 @@ class NotesSidebar:
             ui.checkbox(value=state, on_change=lambda e: self.on_instruments_change(names, bool(e.value))).props(
                 "dense"
             )
-            ui.label(family).classes("flex-1 ellipsis ml-2" + ("" if any(on) else " text-grey-6"))
-            ui.label(str(sum(i.count for i in members))).classes("text-xs text-grey-7")
+            ui.label(family).classes("flex-1 ellipsis ml-2" + ("" if any(on) else " text-faint"))
+            ui.label(str(sum(i.count for i in members))).classes("text-xs text-muted")
         if not is_open:
             return
         for instrument in members:
@@ -168,15 +168,15 @@ class NotesSidebar:
                 ui.element("div").classes("rounded-sm shrink-0").style(
                     f"width: 12px; height: 12px; background: {color}"
                 )
-                ui.label(instrument.name).classes("flex-1 ellipsis" + ("" if instrument.on else " text-grey-6"))
-                ui.label(str(instrument.count)).classes("text-xs text-grey-7")
+                ui.label(instrument.name).classes("flex-1 ellipsis" + ("" if instrument.on else " text-faint"))
+                ui.label(str(instrument.count)).classes("text-xs text-muted")
 
     def _cleanup_item(self) -> None:
         with ui.card().props("flat bordered").classes("w-full p-0"), self._expansion(CLEANUP_ITEM) as item:
             with item.add_slot("header"), ui.row().classes("w-full items-center no-wrap gap-2"):
-                ui.icon("cleaning_services", size="20px").classes("text-grey-7")
+                ui.icon("cleaning_services", size="20px").classes("text-muted")
                 ui.label("Cleanup (whole track)").classes("flex-1")
-            ui.label("Runs after the regions are merged, top to bottom.").classes("text-xs text-grey-7 px-1")
+            ui.label("Runs after the regions are merged, top to bottom.").classes("text-xs text-muted px-1")
             for cleanup_filter in FILTERS:
                 saved = self.cleanup.get(cleanup_filter.id, {})
                 with self._expansion(f"{CLEANUP_ITEM}/{cleanup_filter.id}") as sub:
@@ -184,7 +184,7 @@ class NotesSidebar:
                         ui.label(cleanup_filter.name).classes("flex-1")
                         on_badge = ui.badge("on").props("color=primary")
                         on_badge.set_visibility(bool(saved.get("enabled")))
-                    ui.label(cleanup_filter.description).classes("text-sm text-grey-8 px-1")
+                    ui.label(cleanup_filter.description).classes("text-sm text-soft px-1")
 
                     def changed(values: dict, filter_id: str = cleanup_filter.id, badge: ui.badge = on_badge) -> object:
                         badge.set_visibility(bool(values.get("enabled")))
@@ -204,7 +204,7 @@ class NotesSidebar:
             with item.add_slot("header"), ui.row().classes("w-full items-center no-wrap gap-2"):
                 ui.element("div").classes("rounded shrink-0").style(
                     f"width: 20px; height: 20px; background: {region.color};"
-                    " border: 1px solid rgba(0, 0, 0, 0.2)"
+                    " border: 1px solid var(--q-swatch-border)"
                 )
                 ui.label(region.name).classes("flex-1 ellipsis")
             with ui.column().classes("w-full gap-1 px-1"):

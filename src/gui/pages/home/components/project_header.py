@@ -10,6 +10,7 @@ from gui.pages.home.components.youtube_dialog import youtube_dialog
 from gui.shared.dialogs import MEDIA_FILE_TYPES, pick_file, pick_folder
 from gui.shared.models_dialog import models_dialog
 from gui.shared.run_action import run_action
+from gui.shared.settings_dialog import settings_dialog
 
 
 async def _open_project() -> None:
@@ -66,3 +67,4 @@ def project_header() -> None:
             ui.menu_item("Create track from YouTube…", on_click=lambda: youtube_dialog(track_list.refresh))
             ui.separator()
             ui.menu_item("Models…", on_click=lambda: models_dialog())
+            ui.menu_item("Settings…", on_click=lambda: settings_dialog())

@@ -54,10 +54,10 @@ def _job_status(track: Track) -> None:
         return
     if job.state == jobs.RUNNING and job.kind != jobs.PROCESSING:
         ui.spinner(size="sm")
-        ui.label(f"{job.name}…").classes("text-sm text-grey-7")
+        ui.label(f"{job.name}…").classes("text-sm text-muted")
     elif job.state == jobs.RUNNING:
         ui.spinner(size="sm")
-        ui.label().classes("text-sm text-grey-7").bind_text_from(
+        ui.label().classes("text-sm text-muted").bind_text_from(
             job, "step_index", backward=lambda _: f"Processing {job.step_index}/{job.step_count}"
         )
     elif job.state == jobs.FAILED:
@@ -95,7 +95,7 @@ def track_card(track: Track) -> None:
         ui.card().props("bordered draggable").classes("p-4 w-full") as card,
         ui.row().classes("w-full items-center"),
     ):
-        ui.icon("drag_indicator", size="sm").classes("text-grey-6 cursor-move").tooltip("Drag to reorder")
+        ui.icon("drag_indicator", size="sm").classes("text-faint cursor-move").tooltip("Drag to reorder")
         ui.label(track.name).classes("text-lg font-bold")
         _job_status(track)
         ui.space()

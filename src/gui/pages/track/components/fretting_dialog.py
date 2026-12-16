@@ -38,7 +38,7 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
             "Uses the notes the sheet music writes (with the settings it was last generated with)."
             + parts_note(parts)
             + (" Replaces the current fretting." if replaces else "")
-        ).classes("text-sm text-grey-8")
+        ).classes("text-sm text-soft")
         with ui.column().classes("w-full gap-3") as form:
             with ui.row().classes("w-full items-center gap-4"):
                 ui.label("Strings").classes("text-sm")
@@ -50,7 +50,7 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
             preset_select = ui.select(
                 options, label="Tuning", value=setup.preset if setup.preset in options else CUSTOM
             ).classes("w-64")
-            ui.label("Open strings, low to high (note + octave, like E2 or F#3)").classes("text-sm text-grey-8")
+            ui.label("Open strings, low to high (note + octave, like E2 or F#3)").classes("text-sm text-soft")
             fields_row = ui.row().classes("w-full gap-2 no-wrap")
             with ui.row().classes("w-full items-start gap-4"):
                 capo_input = ui.number("Capo (fret)", value=setup.capo, min=0, max=MAX_CAPO, step=1, precision=0)
@@ -59,7 +59,7 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
                     "Max fret", value=setup.max_fret, min=1, max=MAX_FRET_LIMIT, step=1, precision=0
                 ).classes("w-36")
                 max_fret_input.tooltip("The highest fret on the neck you want used (not counted from the capo).")
-            frets_note = ui.label().classes("text-sm text-grey-8")
+            frets_note = ui.label().classes("text-sm text-soft")
             ui.separator()
             ui.label("Range").classes("text-sm font-bold")
             with ui.row().classes("w-full items-start gap-4"):
@@ -81,16 +81,16 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
                 "notes above the max fret on the highest string come down by octaves. Notes that land on "
                 "one already played there (octave doubles) are dropped."
             )
-            range_note = ui.label().classes("text-sm text-grey-8")
+            range_note = ui.label().classes("text-sm text-soft")
             ui.separator()
             ui.label("Harmonics").classes("text-sm font-bold")
             ui.label(
                 "Notes marked as harmonics in the Quantized tab (with harmonics on there) are played as natural "
                 "harmonics at these nodes, written <12>. <5>, <7>, <12> are preferred; the others are used only "
                 "where nothing else works."
-            ).classes("text-xs text-grey-7")
+            ).classes("text-xs text-muted")
             with ui.row().classes("w-full items-center gap-1"):
-                ui.label("Allowed:").classes("text-sm text-grey-8 mr-1")
+                ui.label("Allowed:").classes("text-sm text-soft mr-1")
                 node_checks = {
                     node: ui.checkbox(f"<{node}>", value=node in setup.harmonic_nodes).props("dense")
                     for node in OFFERED_NODES
@@ -106,7 +106,7 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
         with ui.row().classes("w-full items-center no-wrap gap-2 mt-2"):
             with ui.row().classes("items-center gap-2") as running:
                 ui.spinner(size="sm")
-                ui.label("Calculating…").classes("text-sm text-grey-8")
+                ui.label("Calculating…").classes("text-sm text-soft")
             running.set_visibility(False)
             ui.space()
             cancel_button = ui.button("Cancel", on_click=dialog.close).props("flat")
@@ -181,13 +181,13 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
             fitting = offered_nodes(capo, max_fret)
             for node, check_box in node_checks.items():  # only the nodes on the neck
                 check_box.set_visibility(node in fitting)
-            frets_note.classes(replace="text-sm text-grey-8")
+            frets_note.classes(replace="text-sm text-soft")
             if capo and ok:
                 sounding = " ".join(note_name(parse_note(t) + capo) for t in tuning)
                 frets_note.set_text(f"Frets above the capo: {max_fret - capo}. Open strings sound as {sounding}.")
             else:
                 frets_note.set_text(f"Frets used: {max_fret - capo}.")
-        range_note.classes(replace="text-sm text-grey-8")
+        range_note.classes(replace="text-sm text-soft")
         if transpose_input.value is None:
             range_note.set_text("Enter how many semitones to transpose (0 = none).")
             range_note.classes(replace="text-sm text-negative")

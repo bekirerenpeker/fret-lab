@@ -33,7 +33,7 @@ async def tab_dialog(track: Track, on_generated: Callable[[], Awaitable[None]]) 
             "fretting left out are not in it."
             + parts_note(parts)
             + (" Replaces the current tab." if replaces else "")
-        ).classes("text-sm text-grey-8")
+        ).classes("text-sm text-soft")
         with ui.column().classes("w-full") as form:
             settings_form(TabSettings, values, values.update, on_reset=values.clear)
         error = ui.label().classes("text-sm text-negative whitespace-pre-line")
@@ -41,7 +41,7 @@ async def tab_dialog(track: Track, on_generated: Callable[[], Awaitable[None]]) 
         with ui.row().classes("w-full items-center no-wrap gap-2 mt-2"):
             with ui.row().classes("items-center gap-2") as running:
                 ui.spinner(size="sm")
-                ui.label("Generating…").classes("text-sm text-grey-8")
+                ui.label("Generating…").classes("text-sm text-soft")
             running.set_visibility(False)
             ui.space()
             cancel_button = ui.button("Cancel", on_click=dialog.close).props("flat")

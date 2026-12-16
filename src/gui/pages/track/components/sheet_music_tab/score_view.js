@@ -23,12 +23,13 @@ function loadAlphaTab() {
   return alphaTabLoading;
 }
 
-// alphaTab draws its cursors / selection as plain elements and leaves their look to the page
+// alphaTab draws its cursors / selection as plain elements and leaves their look to the page (theme colours,
+// gui/theme.py)
 const CURSOR_CSS = `
-  .at-cursor-bar { background: rgba(255, 242, 0, 0.25); }
-  .at-selection div { background: rgba(64, 64, 255, 0.1); }
-  .at-cursor-beat { background: rgba(64, 64, 255, 0.75); width: 3px; }
-  .at-highlight * { fill: #0078ff; stroke: #0078ff; }
+  .at-cursor-bar { background: var(--q-score-bar); }
+  .at-selection div { background: var(--q-score-selection); }
+  .at-cursor-beat { background: var(--q-score-beat); width: 3px; }
+  .at-highlight * { fill: var(--q-score-highlight); stroke: var(--q-score-highlight); }
 `;
 function addCursorStyle() {
   if (document.getElementById("alphatab-cursor-style")) return;
@@ -79,15 +80,15 @@ export default {
           <q-btn flat round dense icon="stop" :disable="!ready" @click="stop">
             <q-tooltip>Stop (back to the start, or to the start of the selected bars)</q-tooltip>
           </q-btn>
-          <span class="text-sm text-grey-8 q-ml-sm" style="min-width: 88px; font-variant-numeric: tabular-nums">
+          <span class="text-sm text-soft q-ml-sm" style="min-width: 88px; font-variant-numeric: tabular-nums">
             {{ positionText }}
           </span>
         </div>
         <div class="row items-center no-wrap" style="width: 200px">
-          <span class="text-sm text-grey-8 q-mr-sm">Speed</span>
+          <span class="text-sm text-soft q-mr-sm">Speed</span>
           <q-slider v-model="speed" :min="25" :max="200" :step="5" dense
                     @update:model-value="applyPlayer" style="flex: 1" />
-          <span class="text-sm text-grey-8 q-ml-sm" style="width: 40px">{{ speed }}%</span>
+          <span class="text-sm text-soft q-ml-sm" style="width: 40px">{{ speed }}%</span>
         </div>
         <div class="row items-center no-wrap">
           <q-toggle v-model="looping" label="Loop" dense @update:model-value="applyPlayer">
@@ -102,7 +103,7 @@ export default {
           <q-tooltip>One bar of clicks before it starts playing</q-tooltip>
         </q-toggle>
         <div class="row items-center no-wrap" style="width: 150px">
-          <q-icon name="volume_up" size="sm" color="grey-8" class="q-mr-sm" />
+          <q-icon name="volume_up" size="sm" color="soft" class="q-mr-sm" />
           <q-slider v-model="volume" :min="0" :max="100" :step="1" dense @update:model-value="applyPlayer"
                     style="flex: 1" />
         </div>
@@ -126,15 +127,15 @@ export default {
           <q-tooltip>Saves the score as a PDF (A4 pages): asks where to save it</q-tooltip>
         </q-btn>
       </div>
-      <div class="text-xs text-grey-7" style="flex: none; margin-top: -4px">
+      <div class="text-xs text-muted" style="flex: none; margin-top: -4px">
         Click a note to play from there; drag across notes to select bars (for Loop).
       </div>
       <div style="position: relative; flex: 1; min-height: 0">
         <div ref="scroll"
-             style="position: absolute; inset: 0; overflow: auto; scrollbar-gutter: stable; background: white">
+             style="position: absolute; inset: 0; overflow: auto; scrollbar-gutter: stable; background: var(--q-score-paper)">
           <div ref="score"></div>
         </div>
-        <div v-if="status" class="text-grey-7"
+        <div v-if="status" class="text-muted"
              style="position: absolute; top: 12px; left: 0; right: 0; text-align: center; pointer-events: none">
           {{ status }}
         </div>
@@ -198,6 +199,7 @@ export default {
         layoutMode: this.layoutMode(),
         staveProfile: this.staveProfile(),
         scale: this.zoom,
+        resources: this.themeResources(),
       },
       notation: { rhythmMode: this.rhythmMode(), elements: this.restElements() },
       player: {
@@ -222,16 +224,36 @@ export default {
       this.endMs = e.endTime;
     });
     api.playbackRangeChanged.on((e) => { this.hasRange = !!e.playbackRange; });
+    this.onTheme = () => { // the theme changed: draw the score in its colours
+      if (!this.api) return;
+      this.api.settings.fillFromJson({ display: { resources: this.themeResources() } });
+      this.api.updateSettings();
+      if (this.hasScore) this.api.render();
+    };
+    window.addEventListener("fretlab-theme", this.onTheme);
     this.load();
   },
   unmounted() {
     this.destroyed = true;
     window.removeEventListener("resize", this.onResize);
+    window.removeEventListener("fretlab-theme", this.onTheme);
     cancelAnimationFrame(this.fitFrame);
     this.endPrint();
     if (this.api) this.api.destroy();
   },
   methods: {
+    // the score's colours from the theme (gui/theme.py); the PDF copy keeps alphaTab's black on white
+    themeResources() {
+      const theme = (name) => window.fretlabColor(name);
+      return {
+        mainGlyphColor: theme("score-glyph"),
+        secondaryGlyphColor: theme("score-glyph-secondary"),
+        staffLineColor: theme("score-staff-line"),
+        barSeparatorColor: theme("score-bar-line"),
+        barNumberColor: theme("score-bar-number"),
+        scoreInfoColor: theme("score-info"),
+      };
+    },
     // Height: from where it starts down to the window's bottom (less what the page puts below it), so only
     // the score scrolls, not the page. Waits until it is shown (a hidden tab has no position yet).
     fit(tries = 0) {

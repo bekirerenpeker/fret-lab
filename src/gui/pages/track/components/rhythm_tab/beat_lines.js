@@ -6,19 +6,18 @@ const MIN_BEAT_GAP = 4; // px: closer beat lines are not drawn (zoomed far out)
 const MIN_BAR_GAP = 10; // px: closer bar lines are thinned out (every 2nd, 4th, ... one)
 const MIN_LABEL_GAP = 28; // px between bar numbers
 const TEMPO_WINDOW = 8; // beat intervals looked at for the tempo around the playhead
-const BAR_LINE = "rgba(0, 0, 0, 0.6)";
-const BEAT_LINE = "rgba(0, 0, 0, 0.2)";
 // bar fit tint (quantized tab): how far notes were moved / how many merged before a bar is fully tinted
 const FIT_ERROR_OK = 0.05; // beats of average movement that are still fine (no tint)
 const FIT_ERROR_BAD = 0.15; // beats: full tint
 const FIT_MERGED_BAD = 4; // merged notes in a bar: full tint
 const FIT_MIN_TINT = 0.15; // weaker than this: not tinted
-const FIT_TINT = [255, 152, 0]; // warm orange
 const FIT_TINT_ALPHA = 0.28; // at full strength
 // problem tint (fretting tab): bars with left-out notes / big stretches / hard jumps
-const PROBLEM_TINT = [229, 57, 53]; // red
 const PROBLEM_TINT_ALPHA = 0.22; // at full strength
 const PROBLEM_FULL = 3; // problems in a bar for the full tint (a left-out note counts double)
+
+// colours come from the theme (gui/theme.py), read when drawing; redrawn when it changes
+const theme = (name) => window.fretlabColor(name);
 
 // index of the first value >= t in a sorted array
 function lowerBound(values, t) {
@@ -45,7 +44,7 @@ export default {
         <canvas ref="canvas"
                 style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none"></canvas>
       </div>
-      <div class="text-sm text-grey-8 q-mt-xs">{{ info }}</div>
+      <div class="text-sm text-soft q-mt-xs">{{ info }}</div>
     </div>
   `,
   props: {
@@ -94,9 +93,12 @@ export default {
     }
     this.resizeObserver = new ResizeObserver(() => this.draw());
     this.resizeObserver.observe(this.$refs.area);
+    this.onTheme = () => this.draw();
+    window.addEventListener("fretlab-theme", this.onTheme);
     this.draw();
   },
   unmounted() {
+    window.removeEventListener("fretlab-theme", this.onTheme);
     this.resizeObserver.disconnect();
     if (this.host) this.host.removeEventListener("viewchange", this.onView);
   },
@@ -196,9 +198,11 @@ export default {
         if (fit[i + 1] < start || fit[i] > end) continue;
         const s = this.fitStrength(fit[i + 2], fit[i + 3], fit[i + 4]);
         if (!s) continue;
-        ctx.fillStyle = `rgba(${FIT_TINT.join(", ")}, ${(s * FIT_TINT_ALPHA).toFixed(3)})`;
+        ctx.fillStyle = theme("fit-tint");
+        ctx.globalAlpha = s * FIT_TINT_ALPHA;
         const x = toX(fit[i]);
         ctx.fillRect(x, NUMBER_STRIP, toX(fit[i + 1]) - x, height - NUMBER_STRIP);
+        ctx.globalAlpha = 1;
       }
 
       // bars that are hard to play: a red tint
@@ -207,14 +211,16 @@ export default {
         if (problems[i + 1] < start || problems[i] > end) continue;
         const count = 2 * problems[i + 2] + problems[i + 3] + problems[i + 4];
         const s = Math.min(1, 0.35 + (0.65 * (count - 1)) / (PROBLEM_FULL - 1));
-        ctx.fillStyle = `rgba(${PROBLEM_TINT.join(", ")}, ${(s * PROBLEM_TINT_ALPHA).toFixed(3)})`;
+        ctx.fillStyle = theme("problem-tint");
+        ctx.globalAlpha = s * PROBLEM_TINT_ALPHA;
         const x = toX(problems[i]);
         ctx.fillRect(x, NUMBER_STRIP, toX(problems[i + 1]) - x, height - NUMBER_STRIP);
+        ctx.globalAlpha = 1;
       }
 
       // beat lines (over the lanes only), left out when they would be a blur
       if (averageGap(beats) * pxPerSec >= MIN_BEAT_GAP) {
-        ctx.fillStyle = BEAT_LINE;
+        ctx.fillStyle = theme("beat-line");
         for (let i = lowerBound(beats, start); i < beats.length && beats[i] <= end; i++) {
           ctx.fillRect(Math.round(toX(beats[i])), NUMBER_STRIP, 1, height - NUMBER_STRIP);
         }
@@ -233,10 +239,10 @@ export default {
       for (let i = Math.max(0, lowerBound(downbeats, start) - 1); i < downbeats.length && downbeats[i] <= end; i++) {
         if (i % lineStep) continue;
         const x = Math.round(toX(downbeats[i]));
-        ctx.fillStyle = BAR_LINE;
+        ctx.fillStyle = theme("bar-line");
         ctx.fillRect(x, 2, 1.5, height - 2);
         if (i % labelStep === 0) {
-          ctx.fillStyle = "#424242";
+          ctx.fillStyle = theme("soft");
           ctx.fillText(String(i + 1), x + 4, NUMBER_STRIP / 2);
         }
       }

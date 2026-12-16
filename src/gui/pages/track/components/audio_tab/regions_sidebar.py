@@ -11,7 +11,7 @@ from gui.shared.confirm_dialog import confirm_delete
 # Convention: the last region is the base region (whole track, lowest priority).
 # The sidebar enforces it: no drag handle, no delete, start/end locked, nothing below it.
 
-_INVALID_CARD_CLASSES = "bg-red-1"  # card tint when start > end
+_INVALID_CARD_CLASSES = "bg-error-bg"  # card tint when start > end
 
 
 def _format_time(seconds: float) -> str:
@@ -181,9 +181,9 @@ class RegionsSidebar:
         with card:
             with ui.row().classes("w-full items-center no-wrap gap-1"):
                 if is_base:
-                    ui.icon("lock").classes("text-grey").tooltip("Base region")
+                    ui.icon("lock").classes("text-subtle").tooltip("Base region")
                 else:
-                    ui.icon("drag_indicator").classes("text-grey cursor-grab").props(
+                    ui.icon("drag_indicator").classes("text-subtle cursor-grab").props(
                         "draggable"
                     ).on("dragstart", lambda: setattr(self, "_dragged", region))
 
@@ -193,7 +193,7 @@ class RegionsSidebar:
                 with ui.element("div").classes("cursor-pointer shrink-0"):
                     swatch = ui.element("div").classes("rounded").style(
                         f"width: 24px; height: 24px; background: {region.color};"
-                        " border: 1px solid rgba(0, 0, 0, 0.2)"
+                        " border: 1px solid var(--q-swatch-border)"
                     )
                     picker = ui.color_picker(
                         on_pick=lambda e: self._set_color(region, swatch, picker, e.color)

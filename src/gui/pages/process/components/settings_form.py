@@ -13,7 +13,7 @@ from gui.shared.confirm_dialog import confirm
 def help_icon(text: str | None) -> None:
     """A small (i) icon next to a setting; hovering it shows what the setting does."""
     if text:
-        with ui.icon("info_outline", size="xs").classes("text-grey-6 cursor-help shrink-0"):
+        with ui.icon("info_outline", size="xs").classes("text-faint cursor-help shrink-0"):
             ui.tooltip(text).classes("text-body2").props("max-width=320px")
 
 
@@ -63,7 +63,7 @@ def settings_form(
 
                 with ui.row().classes("w-full justify-end"):
                     reset_button = ui.button("Reset to defaults", icon="restart_alt", on_click=reset).props(
-                        "flat dense no-caps size=sm color=grey-8"
+                        "flat dense no-caps size=sm color=soft"
                     )
                     reset_button.set_enabled(current != defaults)
 

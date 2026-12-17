@@ -1,5 +1,5 @@
 """Natural harmonics on the neck: which (string, node) sound a pitch. Which notes are harmonics is marked by
-hand in the Quantized tab (core/quantize/marks.py). See HARMONICS_PLAN.md.
+hand in the Quantized tab (core/quantize/marks.py).
 
 A natural harmonic at node fret n (counted from the capo) sounds above the open string by OFFSETS[n].
 """

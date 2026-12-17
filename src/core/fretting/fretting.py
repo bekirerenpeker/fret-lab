@@ -1,4 +1,4 @@
-"""Giving every note a string and a fret, thinking in fingers (see FRETTING_V2_PLAN.md).
+"""Giving every note a string and a fret, thinking in fingers.
 
 The state is the hand: each of the 4 fingers on (fret, strings lo..hi) or lifted (one finger across several
 strings = a barre / mini barre), plus where the hand is (the index finger's fret, also when nothing is pressed).

@@ -1,0 +1,36 @@
+# FretLab's dependencies: what the code imports, pinned to the versions it is developed with.
+# Python 3.12 (64-bit). Install into a virtual environment:  pip install -r requirements.txt
+#
+# PyTorch is the CUDA 12.8 build (NVIDIA GPU) from PyTorch's own index; for CPU only, drop the "+cu128" from
+# torch / torchaudio and the --extra-index-url line (much slower note extraction and separation).
+--extra-index-url https://download.pytorch.org/whl/cu128
+
+# ----- the app -----
+nicegui==4.1.0
+pywebview==6.2.1          # the native window (Windows: WebView2; brings pythonnet)
+fastapi==0.165.0
+orjson==3.13.0
+requests==2.34.2
+yt-dlp==2026.11.23        # "Create track from YouTube"
+imageio-ffmpeg==0.8.1     # ffmpeg for audio import / YouTube
+
+# ----- audio + maths -----
+numpy==2.5.5
+scipy==1.18.1
+soundfile==0.14.0
+soxr==1.1.0
+pretty_midi==0.2.11.post0
+music21==10.5.2           # sheet music / tab (MusicXML)
+
+# ----- models -----
+torch==2.11.0+cu128
+torchaudio==2.11.0+cu128
+transformers==4.57.6
+onnxruntime-gpu==1.32.0
+audio-separator==0.48.0   # stem separation, denoise / dereverb
+torchcrepe==0.0.24        # CREPE (monophonic notes)
+torchlibrosa==0.1.0       # Kong / GAPS
+mt3-infer==0.2.0          # MR-MT3, MT3, YourMT3+
+muscriptor==0.4.0         # MuScriptor
+beat-this @ https://github.com/CPJKU/beat_this/archive/main.zip                                  # rhythm
+madmom @ git+https://github.com/CPJKU/madmom@27f032e8947204902c675e5e341a3faf5dc86dae           # rhythm (steady tempo)

@@ -25,7 +25,16 @@ async def _refresh_quantized(track: Track) -> None:
         ui.notify(f"Could not bring the quantized notes up to date: {e}", type="negative", multi_line=True)
 
 
-def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab, QuantizedTab, SheetMusicTab, FrettingTab, TabSheetTab]:
+def _tab_name(value) -> str:
+    """The open tab's name (the tabs' value is its name, or the tab itself before any was clicked)."""
+    if isinstance(value, ui.tab):
+        return value._props.get("name", "Audio")
+    return value or "Audio"
+
+
+def track_tabs(
+    track: Track,
+) -> tuple[ui.tabs, NotesTab, RhythmTab, QuantizedTab, SheetMusicTab, FrettingTab, TabSheetTab]:
     async def tab_changed(e) -> None:
         if e.value in ("Sheet Music", "Fretting", "Tab"):
             await _refresh_quantized(track)
@@ -65,7 +74,7 @@ def track_tabs(track: Track) -> tuple[NotesTab, RhythmTab, QuantizedTab, SheetMu
             fretting_tab = FrettingTab(track)
         with ui.tab_panel(tab_sheet_tab_handle):
             tab_sheet_tab = TabSheetTab(track)
-    return notes_tab, rhythm_tab, quantized_tab, sheet_music_tab, fretting_tab, tab_sheet_tab
+    return tabs, notes_tab, rhythm_tab, quantized_tab, sheet_music_tab, fretting_tab, tab_sheet_tab
 
 
 @ui.page("/track/{track_id}")
@@ -110,6 +119,7 @@ def track_details(track_id: str) -> None:
         on_sheet_music_generated=sheet_music_generated,
         on_fretting_calculated=fretting_calculated,
         on_tab_generated=tab_generated,
+        open_tab=lambda: _tab_name(tabs.value),
     )
     ui.separator()
-    notes_tab, rhythm_tab, quantized_tab, sheet_music_tab, fretting_tab, tab_sheet_tab = track_tabs(track)
+    tabs, notes_tab, rhythm_tab, quantized_tab, sheet_music_tab, fretting_tab, tab_sheet_tab = track_tabs(track)

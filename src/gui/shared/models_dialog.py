@@ -5,6 +5,7 @@ from nicegui import ui
 from core.model_store import store
 from core.model_store.catalog import CATALOG, NOTES, SEPARATION, SEPARATION_GROUPS
 from gui import jobs
+from gui.shared.guide import guide_button
 from gui.shared.model_card import model_card
 
 
@@ -17,6 +18,7 @@ def models_dialog(on_close: Callable[[], object] | None = None) -> None:
         with ui.row().classes("w-full items-center no-wrap"):
             ui.label("Models").classes("text-lg font-bold")
             ui.space()
+            guide_button("models")
             ui.button(icon="close", on_click=dialog.close).props("flat round dense")
         ui.label(
             "Models are downloaded here and can be deleted again. A track's notes and processed tracks stay "

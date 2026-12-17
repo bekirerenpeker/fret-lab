@@ -1,4 +1,4 @@
-from nicegui import app, ui
+from nicegui import ui
 
 from gui import settings
 from gui.theme import THEMES, current_theme_key, set_theme
@@ -44,7 +44,7 @@ def settings_dialog() -> None:
             settings.INSTRUMENTS,
             label="Synth instrument",
             value=settings.instrument(),
-            on_change=lambda e: app.storage.general.update({settings.INSTRUMENT_KEY: e.value}),
+            on_change=lambda e: settings.put(settings.INSTRUMENT_KEY, e.value),
         ).classes("w-full")
         _slider_row(
             "Speed",
@@ -53,7 +53,7 @@ def settings_dialog() -> None:
             settings.SPEED_MAX,
             settings.SPEED_STEP,
             lambda v: f"{round(v, 2)}x",
-            lambda v: app.storage.general.update({settings.SPEED_KEY: round(float(v), 2)}),
+            lambda v: settings.put(settings.SPEED_KEY, round(float(v), 2)),
         )
         _slider_row(
             "Metronome volume",
@@ -62,7 +62,7 @@ def settings_dialog() -> None:
             1,
             0.05,
             lambda v: f"{round(v * 100)}%",
-            lambda v: app.storage.general.update({settings.METRONOME_VOLUME_KEY: float(v)}),
+            lambda v: settings.put(settings.METRONOME_VOLUME_KEY, float(v)),
         )
 
         # ----- editing shortcuts -----
@@ -89,7 +89,7 @@ def settings_dialog() -> None:
                 return
             field.props(remove="error error-message")
             keys[storage_key] = letter
-            app.storage.general[storage_key] = letter
+            settings.put(storage_key, letter)
             if field.value != letter:
                 field.value = letter
 

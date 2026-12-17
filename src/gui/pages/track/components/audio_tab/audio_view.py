@@ -55,16 +55,16 @@ class AudioView(ui.element, component="audio_view.js"):
         self._props["audio_url"] = f"/track-audio/{track.guid}"
         self._props["channels"] = track.audio.channels
         self._props["initial_speed"] = settings.speed()  # app-wide (Settings), changed here too
-        self.on("speed", lambda e: app.storage.general.update({settings.SPEED_KEY: float(e.args)}))
+        self.on("speed", lambda e: settings.put(settings.SPEED_KEY, float(e.args)))
         self._props["synth_enabled"] = synth  # show the audio / synth toggle (notes tab)
         self._props["synth_notes"] = []
         self._props["instruments"] = [{"program": k, "label": v} for k, v in settings.INSTRUMENTS.items()]
         self._props["initial_instrument"] = settings.instrument()
-        self.on("instrument", lambda e: app.storage.general.update({settings.INSTRUMENT_KEY: int(e.args)}))
+        self.on("instrument", lambda e: settings.put(settings.INSTRUMENT_KEY, int(e.args)))
         self._props["metronome_enabled"] = metronome  # show the metronome toggle + volume (rhythm tab)
         self._props["initial_metronome_volume"] = settings.metronome_volume()
         self.on(
-            "metronome_volume", lambda e: app.storage.general.update({settings.METRONOME_VOLUME_KEY: float(e.args)})
+            "metronome_volume", lambda e: settings.put(settings.METRONOME_VOLUME_KEY, float(e.args))
         )
         self._props["click_beats"] = []
         self._props["click_downbeats"] = []

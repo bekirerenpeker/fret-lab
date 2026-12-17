@@ -7,17 +7,17 @@ Each colour becomes a CSS variable on the page's body (--q-<name>, like Quasar's
 - the canvases (piano roll, tab roll, waveforms, ...) read them when they draw: window.fretlabColor(name), and
   redraw on the "fretlab-theme" window event.
 
-setup() at the start of every page applies the chosen theme (app.storage.general); set_theme() (the settings
+setup() at the start of every page applies the chosen theme (settings.json, gui/settings.py); set_theme() (the settings
 dialog) switches it on the page at once, without a reload. The themes themselves are in gui/themes.py.
 """
 
 import json
 
-from nicegui import app, ui
+from nicegui import ui
 
-from gui.themes import DEFAULT_THEME, LIGHT, THEMES
+from gui import settings
+from gui.themes import LIGHT, THEMES
 
-THEME_KEY = "theme"  # in app.storage.general: the chosen theme's key in THEMES
 THEME_EVENT = "fretlab-theme"  # window event after a switch: canvases redraw
 
 # Quasar's own colours: set with ui.colors' named arguments (the others go in as custom colours)
@@ -25,8 +25,7 @@ _QUASAR = {"primary", "secondary", "accent", "dark", "dark-page", "positive", "n
 
 
 def current_theme_key() -> str:
-    key = app.storage.general.get(THEME_KEY, DEFAULT_THEME)
-    return key if key in THEMES else DEFAULT_THEME
+    return settings.theme()
 
 
 def theme_colors(key: str) -> dict[str, str]:
@@ -79,7 +78,7 @@ def setup() -> None:
 
 def set_theme(key: str) -> None:
     """Switch the theme on this page at once and remember it for every page opened later."""
-    app.storage.general[THEME_KEY] = key
+    settings.put(settings.THEME_KEY, key)
     dark_mode = getattr(ui.context.client, "fretlab_dark_mode", None)
     if dark_mode is not None:
         dark_mode.value = THEMES[key].dark

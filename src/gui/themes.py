@@ -606,4 +606,3 @@ THEMES: dict[str, Theme] = {
     "kanagawa-dragon": KANAGAWA_DRAGON,
     "kanagawa-lotus": KANAGAWA_LOTUS,
 }
-DEFAULT_THEME = "classic-dark"

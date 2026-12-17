@@ -1,6 +1,7 @@
 from nicegui import ui
 
 from core.models.track import Track
+from gui.shared.guide import guide_button
 
 
 def process_header(track: Track) -> None:
@@ -9,3 +10,5 @@ def process_header(track: Track) -> None:
             "flat round dense"
         )
         ui.label(f"Processing — {track.name}").classes("text-2xl font-bold")
+        ui.space()
+        guide_button("process")

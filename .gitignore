@@ -18,3 +18,11 @@ test_project/
 
 # Downloaded models (separation, notes, rhythm): only the repo root folder, not src/core/models
 /models/
+
+# The app's own settings + last opened project (settings.json, made on first run)
+/settings.json
+
+# Packaging output (nicegui-pack / PyInstaller)
+build/
+dist/
+*.spec

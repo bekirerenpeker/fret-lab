@@ -1,4 +1,6 @@
-from nicegui import app, ui
+from gui import settings  # noqa: F401  first: reads settings.json (made with the defaults if missing)
+
+from nicegui import app, ui  # noqa: E402
 
 import gui.pages.home.page
 import gui.pages.process.page

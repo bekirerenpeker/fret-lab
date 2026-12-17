@@ -12,6 +12,7 @@ from gui.pages.track.components.rhythm_dialog import rhythm_dialog
 from gui.pages.track.components.sheet_music_dialog import sheet_music_dialog
 from gui.pages.track.components.tab_dialog import tab_dialog
 from gui.shared.confirm_dialog import confirm_cancel
+from gui.shared.guide import guide_button
 
 
 # the jobs the header shows (processing has its own page): kind -> what happens if one is cancelled
@@ -86,6 +87,7 @@ def track_header(
     on_sheet_music_generated: DoneFn = _nothing,
     on_fretting_calculated: DoneFn = _nothing,
     on_tab_generated: DoneFn = _nothing,
+    open_tab: Callable[[], str] = lambda: "Audio",
 ) -> None:
     """Back button, name, notes / rhythm job status, menu.
 
@@ -100,6 +102,7 @@ def track_header(
         ui.label(track.name).classes("text-2xl font-bold")
         _job_status(track)
         ui.space()  # pushes the menu to the far right
+        guide_button(open_tab)  # the guide of the tab open now
         with ui.button(icon="menu").props("flat"), ui.menu() as menu:
             ui.menu_item("Process audio…", on_click=lambda: ui.navigate.to(f"/track/{track.guid}/process"))
             ui.menu_item("Calculate notes…", on_click=lambda: notes_dialog(track))

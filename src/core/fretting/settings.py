@@ -27,7 +27,7 @@ class FrettingSetup:
     fit_range: bool = False  # then move notes outside the playable range by octaves into it
     # the nodes allowed for notes marked as harmonics (Quantized tab), from the capo
     harmonic_nodes: list[int] = field(default_factory=lambda: list(DEFAULT_NODES))
-    fretted_harmonics: bool = False  # lone notes nothing else plays may be fretted harmonics
+    fretted_harmonics: bool = True  # notes marked as harmonics may also be fretted harmonics
 
     def fit_pitches(self) -> tuple[int, int]:
         """(lowest, highest) pitch notes are fitted into: the lowest open string .. the highest string at

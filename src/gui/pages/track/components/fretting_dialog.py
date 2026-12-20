@@ -97,9 +97,9 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
                 }
             fretted_switch = ui.switch("Fretted harmonics", value=setup.fretted_harmonics)
             fretted_switch.tooltip(
-                "A lone note (nothing else within 0.4 s) that the frets don't reach and no allowed natural "
-                "harmonic sounds may be played as a fretted harmonic: fretted an octave lower, touched 12 frets "
-                "above (past the neck: over the soundhole). Only where it would be left out otherwise."
+                "Notes marked as harmonics may also be played as fretted harmonics: fretted an octave lower, "
+                "touched 12 frets above (past the neck: over the soundhole). Where a natural harmonic at an "
+                "allowed node works too, the easier one is used."
             )
         error = ui.label().classes("text-sm text-negative whitespace-pre-line")
         error.set_visibility(False)

@@ -1,6 +1,6 @@
 import dataclasses
 import os
-from bisect import bisect_left, bisect_right
+from bisect import bisect_right
 from fractions import Fraction
 from pathlib import Path
 
@@ -27,7 +27,6 @@ from core.sheet_music.notation import VOICE_BASS, ScoreNote, bar_starts, score_n
 
 LEGATO_FLAGS = {"h": 8, "p": 16, "s": 32}  # FrettedNote.legato -> fretting_view's note flags
 ENGINE = 3  # the fretting engine (fingers; shape slides); older frettings are out of date
-LONE_GAP_SEC = 0.4  # a fretted harmonic needs this much time with no other note starting, before and after
 
 # the sheet music settings that change the notes the fretting works on (score_notes: voices, timing)
 NOTE_SETTINGS = ("voices", "bass_split", "staff", "beat_unit", "free_time_rounding")
@@ -145,23 +144,21 @@ def _harmonics(
     return found
 
 
-def _fretted_harmonic_notes(notes: list[ScoreNote], setup: FrettingSetup, to_sec) -> set[tuple[Fraction, int]]:
-    """The notes that may be played as fretted harmonics: (start, transposed pitch) of lone notes (no other note
-    starting within LONE_GAP_SEC before / after) that no allowed natural harmonic sounds, an octave above a
-    fret (1 or higher) on the neck (the touch point, 12 frets up, may be past it: over the soundhole)."""
+def _fretted_harmonic_notes(
+    project_folder: str, track_id: str, notes: list[ScoreNote], setup: FrettingSetup
+) -> set[tuple[Fraction, int]]:
+    """The notes that may be played as fretted harmonics: (start, transposed pitch) of the notes marked as
+    harmonics in the Quantized tab (when harmonics are on there) that are an octave above a fret (1 or higher)
+    on the neck (the touch point, 12 frets up, may be past it: over the soundhole). Where an allowed natural
+    harmonic sounds the note too, the fretting picks the easier one."""
+    if not load_harmonic_marks(project_folder, track_id).enabled:
+        return set()
     open_pitches = setup.open_pitches()
-    nodes = [n for n in offered_nodes(setup.capo, setup.max_fret) if n in setup.harmonic_nodes]
     usable = setup.usable_frets()
-    times = sorted(to_sec(n.start) for n in notes)
     result = set()
     for n in notes:
         pitch = n.pitch + setup.transpose
-        if harmonic_options(pitch, open_pitches, nodes):
-            continue
-        if not any(1 <= pitch - 12 - o <= usable for o in open_pitches):
-            continue
-        t = to_sec(n.start)
-        if bisect_left(times, t + LONE_GAP_SEC) - bisect_right(times, t - LONE_GAP_SEC) == 1:  # only itself
+        if n.source.harmonic and any(1 <= pitch - 12 - o <= usable for o in open_pitches):
             result.add((n.start, pitch))
     return result
 
@@ -195,7 +192,7 @@ def calculate_fretting(project_folder: str, track_id: str, setup: FrettingSetup,
 
     unfitted = score_notes(quantized, notation, free_regions)
     harmonics = _harmonics(project_folder, track_id, unfitted, setup)
-    artificial = _fretted_harmonic_notes(unfitted, setup, to_sec) if setup.fretted_harmonics else set()
+    artificial = _fretted_harmonic_notes(project_folder, track_id, unfitted, setup) if setup.fretted_harmonics else set()
     notes, moved, merged = _fit(unfitted, setup, set(harmonics) | artificial)
 
     def bar_beat(beats: Fraction) -> tuple[int, Fraction]:

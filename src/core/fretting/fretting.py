@@ -52,10 +52,10 @@ W_FULL_GRIP = 0.5  # a barre + the three other fingers
 W_HEIGHT = 0.12  # per fret the hand is above the first one, while pressing (x prefer_low)
 W_BASS_HIGH = 1.0  # per string a bass note is above the lower half of the strings (guitars only)
 W_CROSSED = 1.5  # per pair of notes on strings in the other order than their pitches
-W_NOT_HARMONIC = 30.0  # a note marked as a natural harmonic, played as a normal note (< W_LEAVE_OUT)
+W_NOT_HARMONIC = 30.0  # a note marked as a harmonic, played as a normal note (< W_LEAVE_OUT)
 W_HARMONIC_OTHER = 4.0  # a harmonic at a node not in W_HARMONIC_NODE (19, 24, 4, 9, 16: only when nothing else works)
 W_HARMONIC_NODE = {12: 0.2, 7: 0.5, 5: 0.7}  # a harmonic at this node (from the capo)
-W_FRETTED_HARMONIC = 30.0  # a fretted (artificial) harmonic: only where nothing else plays the note (< W_LEAVE_OUT)
+W_FRETTED_HARMONIC = 1.0  # a fretted (artificial) harmonic: a bit more than a natural one at 5 / 7 / 12
 
 # ----- changing costs (between steps; the finger and hand ones x avoid_moving x the time factor) -----
 W_PLACE = 0.6  # a finger put down (from lifted)
@@ -427,10 +427,10 @@ def _step_options(
                 base += W_BASS_HIGH * max(0, s - half)
             if nodes[j] > 0:
                 base += W_HARMONIC_NODE.get(nodes[j] - neck.capo, W_HARMONIC_OTHER)
-            elif s >= 0 and harmonics[j]:
-                base += W_NOT_HARMONIC
-            if arts[j]:
+            elif arts[j]:
                 base += W_FRETTED_HARMONIC
+            elif s >= 0 and (harmonics[j] or fretted_harmonics[j]):  # marked as a harmonic, played normally
+                base += W_NOT_HARMONIC
         for a in range(k):  # pitches go up; strings should too
             for b in range(a + 1, k):
                 if strings[a] >= 0 and strings[b] >= 0 and strings[a] > strings[b]:

@@ -1,7 +1,8 @@
 """Installed models: what is on disk, downloading (with progress and cancel), deleting, the Hugging Face token.
 
 A download goes to <file>.part next to the target and is renamed once complete (and its checksum
-matches, if the catalogue has one), so a cancelled or broken download never looks installed.
+matches, if the catalogue has one), so a cancelled or broken download never looks installed. Large files come
+in PIECES parallel pieces where the server allows it (one connection is speed-limited by most of them).
 Models that come with a Python package (pip_package) are installed / uninstalled with pip, in the app's Python.
 """
 
@@ -10,9 +11,11 @@ import importlib
 import importlib.metadata
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 import orjson
 import requests
@@ -99,6 +102,125 @@ def save_token(token: str) -> None:
     STORE_FILE.write_bytes(orjson.dumps(data, option=orjson.OPT_INDENT_2))
 
 
+# ----- fetching one file: in parallel pieces where the server allows it (servers limit each connection's speed) -----
+
+PIECES = 8  # connections at once
+PARALLEL_MIN_BYTES = 20_000_000  # smaller files: one connection (pieces gain nothing)
+TRIES = 3  # per piece: a dropped connection carries on from where it stopped
+
+
+def _check_access(response: requests.Response, gated: str) -> None:
+    if response.status_code in (401, 403) and gated:
+        raise RuntimeError("no access: accept the licence on its Hugging Face page and enter your token")
+    response.raise_for_status()
+
+
+def _probe(url: str, headers: dict, gated: str) -> int | None:
+    """The file's size if the server can send it in pieces (byte ranges), else None (one connection)."""
+    with requests.get(url, stream=True, timeout=60, headers={**headers, "Range": "bytes=0-0"}) as response:
+        _check_access(response, gated)
+        content_range = response.headers.get("content-range", "")  # "bytes 0-0/<size>"
+        if response.status_code == 206 and "/" in content_range and not content_range.endswith("/*"):
+            return int(content_range.rsplit("/", 1)[1])
+    return None
+
+
+def _fetch_single(url: str, headers: dict, part, report: Callable[[int], None], should_cancel: CancelFn | None) -> int:
+    got = 0
+    with requests.get(url, stream=True, timeout=60, headers=headers) as response:
+        response.raise_for_status()
+        with open(part, "wb") as out:
+            for chunk in response.iter_content(CHUNK):
+                if should_cancel and should_cancel():
+                    raise DownloadCancelled()
+                out.write(chunk)
+                got += len(chunk)
+                report(got)
+    return got
+
+
+def _fetch_parallel(
+    url: str, headers: dict, part, length: int, report: Callable[[int], None], should_cancel: CancelFn | None
+) -> int:
+    """PIECES byte ranges at once, each written at its place in part (made at full size first)."""
+    with open(part, "wb") as out:
+        out.truncate(length)
+    step = -(-length // PIECES)
+    ranges = [(start, min(start + step, length) - 1) for start in range(0, length, step)]
+    lock = threading.Lock()
+    stop = threading.Event()  # cancelled, or a piece failed: the others stop too
+    got = [0]
+
+    def add(n: int) -> None:
+        with lock:
+            got[0] += n
+            report(got[0])
+
+    def piece(start: int, end: int) -> None:
+        try:
+            _piece(start, end)
+        except BaseException:
+            stop.set()  # the other pieces stop at their next chunk
+            raise
+
+    def _piece(start: int, end: int) -> None:
+        position = start
+        for attempt in range(TRIES):
+            try:
+                with (
+                    requests.get(
+                        url, stream=True, timeout=60, headers={**headers, "Range": f"bytes={position}-{end}"}
+                    ) as response,
+                    open(part, "r+b") as out,
+                ):
+                    if response.status_code != 206:
+                        raise RuntimeError(f"the server sent the whole file for a piece ({response.status_code})")
+                    out.seek(position)
+                    for chunk in response.iter_content(CHUNK):
+                        if stop.is_set() or (should_cancel and should_cancel()):
+                            stop.set()
+                            raise DownloadCancelled()
+                        chunk = chunk[: end + 1 - position]  # never past its piece
+                        out.write(chunk)
+                        position += len(chunk)
+                        add(len(chunk))
+                if position > end:
+                    return
+                raise requests.ConnectionError("the connection ended early")  # tried again
+            except requests.RequestException:
+                if attempt == TRIES - 1 or stop.is_set():
+                    raise
+
+    with ThreadPoolExecutor(PIECES) as pool:
+        futures = [pool.submit(piece, start, end) for start, end in ranges]
+        errors = []
+        for future in futures:
+            try:
+                future.result()
+            except Exception as e:  # noqa: BLE001  the first real error is reported
+                errors.append(e)
+    cancelled = [e for e in errors if isinstance(e, DownloadCancelled)]
+    failed = [e for e in errors if not isinstance(e, DownloadCancelled)]
+    if failed:
+        error = failed[0]
+        raise error if isinstance(error, (requests.RequestException, RuntimeError, OSError)) else RuntimeError(error)
+    if cancelled:
+        raise DownloadCancelled()
+    if got[0] != length:
+        raise RuntimeError(f"the download is incomplete ({got[0]} of {length} bytes)")
+    return length
+
+
+def _sha256(path, should_cancel: CancelFn | None) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(CHUNK * 8):
+            if should_cancel and should_cancel():
+                raise DownloadCancelled()
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def download(model: CatalogModel, on_progress: ProgressFn | None = None, should_cancel: CancelFn | None = None) -> None:
     """Download the model's missing files (or install its Python package). Raises DownloadCancelled, or
     RuntimeError when it fails."""
@@ -124,27 +246,19 @@ def download(model: CatalogModel, on_progress: ProgressFn | None = None, should_
         errors = []
         for url in file.urls:
             try:
-                with requests.get(url, stream=True, timeout=60, headers=headers) as response:
-                    if response.status_code in (401, 403) and model.gated:
-                        raise RuntimeError(
-                            "no access: accept the licence on its Hugging Face page and enter your token"
-                        )
-                    response.raise_for_status()
-                    length = int(response.headers.get("content-length", 0))
-                    if length:
-                        total += length - int(file.size_mb * 1e6)
-                    digest = hashlib.sha256()
-                    got = 0
-                    with open(part, "wb") as out:
-                        for chunk in response.iter_content(CHUNK):
-                            if should_cancel and should_cancel():
-                                raise DownloadCancelled()
-                            out.write(chunk)
-                            digest.update(chunk)
-                            got += len(chunk)
-                            if on_progress:
-                                on_progress(done + got, total)
-                if file.sha256 and digest.hexdigest() != file.sha256:
+                length = _probe(url, headers, model.gated)
+                if length is not None:
+                    total += length - int(file.size_mb * 1e6)  # the real size, now that it is known
+
+                def report(got: int) -> None:
+                    if on_progress:
+                        on_progress(done + got, total)
+
+                if length is not None and length >= PARALLEL_MIN_BYTES:
+                    got = _fetch_parallel(url, headers, part, length, report, should_cancel)
+                else:
+                    got = _fetch_single(url, headers, part, report, should_cancel)
+                if file.sha256 and _sha256(part, should_cancel) != file.sha256:
                     raise RuntimeError("the downloaded file is not the expected one (checksum differs)")
                 if file.zip_member:  # keep only the one file from the zip
                     with zipfile.ZipFile(part) as archive:

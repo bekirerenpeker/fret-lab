@@ -188,8 +188,8 @@ symbols. **Export PDF** saves what is shown as a PDF.
         "Models",
         """
 The AI models FretLab runs, downloaded once into the app's `models` folder. **Note extraction** models find the
-notes (pick one per track in **Calculate notes…**); **Separation** models split and clean the audio (Process
-audio).
+notes (pick one per track in **Calculate notes…**); **Processing** models split and clean the audio (Process
+audio); the **Rhythm** model finds the beats. Basic Pitch and the rhythm model are downloaded on the first start.
 
 Each card says what the model is good at, how fast it is, its size and its **licence**: some are for
 non-commercial use only. A few are **gated** on Hugging Face: make a free account, accept the model's licence on

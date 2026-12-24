@@ -283,6 +283,14 @@ async def _run_download(download: Download) -> None:
     _bump()
 
 
+@app.on_startup
+def _download_defaults() -> None:
+    """The default models (Basic Pitch, Beat This!) are downloaded when the app starts without them (first start)."""
+    for model_id in store.missing_defaults():
+        if model_id not in downloads:
+            start_download(model_id)
+
+
 @app.on_shutdown
 def _cancel_all() -> None:
     """Closing the app stops the running job soon after (processing: after its current step); nothing is written.

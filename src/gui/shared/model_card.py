@@ -46,9 +46,7 @@ def model_card(model: CatalogModel, on_change: Callable[[], None]) -> None:
     with ui.card().props("flat bordered").classes("w-full p-3 gap-1"):
         with ui.row().classes("w-full items-center no-wrap gap-2"):
             ui.label(model.name).classes("font-medium flex-1")
-            if model.built_in:
-                ui.badge("Built in").props("outline color=muted")
-            elif installed:
+            if installed:
                 ui.badge("Installed").props("color=positive")
         ui.label(model.description).classes("text-sm text-soft")
         if model.good_for:
@@ -58,8 +56,6 @@ def model_card(model: CatalogModel, on_change: Callable[[], None]) -> None:
             size = store.size_on_disk_mb(model) if installed else model.size_mb
             ui.label(f"Size: {format_size(size)}" if installed else f"Size: about {format_size(size)}")
             ui.space()
-            if model.built_in:
-                return
             if download and download.state == jobs.RUNNING:
                 ui.button("Cancel", on_click=lambda: setattr(download, "cancel_requested", True)).props(
                     "flat dense size=sm"
@@ -80,6 +76,7 @@ def model_card(model: CatalogModel, on_change: Callable[[], None]) -> None:
             ui.label(
                 f"{format_size(download.done / 1e6)} of {format_size(download.total / 1e6)}"
                 if download.total
+                else "Installing with pip…" if model.pip_package and not download.done
                 else "Starting…"
             ).classes("text-xs text-muted")
         elif download and download.state == jobs.FAILED:

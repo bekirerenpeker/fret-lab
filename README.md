@@ -49,13 +49,16 @@ you to a good result, though.
 - **Fretting isn't perfect.** It's not an AI guessing a tab; it's an algorithm that considers your hand and
   finger positions, so it doesn't produce meaningless, unplayable tabs. It still has rough edges, and it doesn't
   know which notes matter most, or when to drop a note that would force a huge stretch.
-- **Windows only** for now. It might work on other systems, but I've never tried it. There is a run script for
-  Linux (`commands/run.sh`), but it's untested too.
+- **Windows only** for now. It might work on other systems, but I've never tried it. There are setup and run scripts
+  for Linux (`commands/linux/`), but they're untested too.
 
 ## Requirements
 
 - **Windows 10 / 11** (the app window uses Microsoft Edge WebView2, which Windows 11 already has).
-- **Python 3.12** (64-bit).
+- **Python 3.12** (64-bit): [python.org](https://www.python.org/downloads/).
+- **Git**: [git-scm.com](https://git-scm.com/download/win). One package (madmom, for rhythm) is downloaded with it.
+- **Microsoft C++ Build Tools**: [visualstudio.microsoft.com](https://visualstudio.microsoft.com/visual-cpp-build-tools/);
+  in the installer, tick "Desktop development with C++". madmom is built on your machine and needs them.
 - **An NVIDIA GPU is recommended.** The AI models (separation and note extraction) are what need it: on a GPU a
   song takes seconds to a few minutes; on the CPU it works, but much slower. The rest of the app doesn't need
   one.
@@ -64,28 +67,20 @@ you to a good result, though.
 
 ## Install and run
 
-```powershell
-git clone https://github.com/bekirerenpeker/fret-lab.git
-cd fret-lab
-py -3.12 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
+1. **Download FretLab:** on GitHub, **Code → Download ZIP** and unzip it, or
+   `git clone https://github.com/bekirerenpeker/fret-lab.git`.
+2. Open the **`commands\windows`** folder.
+3. Double-click **`setup.bat`**. It checks that Python, Git and the C++ Build Tools are installed (and tells you
+   what's missing), then installs everything. With an NVIDIA GPU it installs the GPU version of PyTorch,
+   otherwise the CPU version. This downloads a few GB and can take a while. You only need to do it once.
+4. Double-click **`run.bat`** to start FretLab. Keep its console window open: it closes with the app. Starting
+   and closing can take a few seconds.
 
-Without an NVIDIA GPU: before installing, remove the `--extra-index-url` line and the `+cu128` from `torch` and
-`torchaudio` in `requirements.txt`.
+**Updating:** **`update.bat`** updates yt-dlp, the YouTube downloader. You rarely need it: run it when
+downloading from YouTube stops working (YouTube changes often and yt-dlp keeps up with it).
 
-Then start it with one of the scripts in `commands/`:
-
-```powershell
-.\commands\run.ps1      # PowerShell
-commands\run.cmd        # Command Prompt
-bash commands/run.sh    # Linux or Git Bash (untested on Linux)
-```
-
-(or from `src/`: `..\.venv\Scripts\python.exe -m gui.main`). Starting and closing can take a few seconds.
-
-On Linux the venv is made with `python3.12 -m venv .venv` and installed with
-`.venv/bin/python -m pip install -r requirements.txt`.
+The scripts also work from a terminal. **Linux** (untested): the same three scripts are in `commands/linux/`, run
+from a terminal, e.g. `bash commands/linux/setup.sh`, then `bash commands/linux/run.sh`.
 
 On the first start, FretLab creates `settings.json` in its folder (your settings and the last opened project) and
 opens on the home page. Download the models you want in **Models…** (in the menu, top right).
@@ -193,7 +188,8 @@ and export it as PDF.
 
 ![Models manager](images/models_modal.png)
 
-Download and delete the AI models. Each card shows what the model is good at, its speed, size and licence. Some
+Download and delete the AI models. Basic Pitch (notes) and Beat This! (rhythm) are downloaded on the first start;
+everything else is your choice. Each card shows what the model is good at, its speed, size and licence. Some
 models are gated on Hugging Face: create a free account, accept the model's licence on its page, and paste a read
 token at the top.
 

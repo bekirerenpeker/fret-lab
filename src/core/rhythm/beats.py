@@ -21,6 +21,8 @@ from beat_this.model.postprocessor import Postprocessor
 from beat_this.preprocessing import LogMelSpect
 
 from core.constants import MODELS_FOLDER
+from core.model_store.catalog import BEAT_THIS
+from core.model_store.store import missing_message
 from core.rhythm.settings import TEMPO_CHANGES, RhythmSettings
 
 SAMPLE_RATE = 22050  # the model's input rate (mono)
@@ -54,7 +56,7 @@ def _get_model(name: str) -> tuple[torch.nn.Module, LogMelSpect, torch.device]:
     if name not in _models:
         file = model_file(name)
         if not file.is_file():
-            raise FileNotFoundError(f"Beat This! model missing: {file}")
+            raise RuntimeError(missing_message(BEAT_THIS))
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         _models[name] = (load_model(str(file), device), LogMelSpect(device=device), device)
     return _models[name]

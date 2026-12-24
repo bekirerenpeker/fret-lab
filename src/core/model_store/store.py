@@ -2,9 +2,15 @@
 
 A download goes to <file>.part next to the target and is renamed once complete (and its checksum
 matches, if the catalogue has one), so a cancelled or broken download never looks installed.
+Models that come with a Python package (pip_package) are installed / uninstalled with pip, in the app's Python.
 """
 
 import hashlib
+import importlib
+import importlib.metadata
+import subprocess
+import sys
+import time
 import zipfile
 from collections.abc import Callable
 
@@ -25,15 +31,57 @@ class DownloadCancelled(Exception):
     pass
 
 
+def _package_installed(name: str) -> bool:
+    importlib.invalidate_caches()
+    try:
+        importlib.metadata.distribution(name)  # read from disk: also right after an uninstall
+    except importlib.metadata.PackageNotFoundError:
+        return False
+    return True
+
+
 def is_installed(model_id: str) -> bool:
     """True if every file of the model is there (models not in the catalogue count as installed)."""
     model = CATALOG.get(model_id)
-    return model is None or all((MODELS_FOLDER / f.name).is_file() for f in model.files)
+    if model is None:
+        return True
+    if model.pip_package and not _package_installed(model.pip_name):
+        return False
+    return all((MODELS_FOLDER / f.name).is_file() for f in model.files)
+
+
+def missing_defaults() -> list[str]:
+    """The default models that aren't installed (downloaded when the app starts)."""
+    return [m.id for m in CATALOG.values() if m.default and not is_installed(m.id)]
 
 
 def size_on_disk_mb(model: CatalogModel) -> float:
     files = [MODELS_FOLDER / f.name for f in model.files]
-    return sum(f.stat().st_size for f in files if f.is_file()) / 1e6
+    return sum(f.stat().st_size for f in files if f.is_file()) / 1e6 + model.pip_size_mb
+
+
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # Windows: no console window flashing up
+
+
+def _pip(args: list[str], should_cancel: CancelFn | None = None) -> None:
+    """Run pip in the app's Python. Raises DownloadCancelled, or RuntimeError with pip's last lines."""
+    process = subprocess.Popen(
+        [sys.executable, "-m", "pip", *args, "--disable-pip-version-check", "--no-input"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        creationflags=_NO_WINDOW,
+    )
+    while process.poll() is None:
+        if should_cancel and should_cancel():
+            process.terminate()
+            process.wait()
+            raise DownloadCancelled()
+        time.sleep(0.2)
+    output = process.stdout.read() if process.stdout else ""
+    if process.returncode != 0:
+        last = "\n".join(line for line in output.splitlines() if line.strip())[-600:]
+        raise RuntimeError(f"pip failed: {last}")
 
 
 def missing_message(model_id: str) -> str:
@@ -52,7 +100,10 @@ def save_token(token: str) -> None:
 
 
 def download(model: CatalogModel, on_progress: ProgressFn | None = None, should_cancel: CancelFn | None = None) -> None:
-    """Download the model's missing files. Raises DownloadCancelled, or RuntimeError when it fails."""
+    """Download the model's missing files (or install its Python package). Raises DownloadCancelled, or
+    RuntimeError when it fails."""
+    if model.pip_package and not _package_installed(model.pip_name):
+        _pip(["install", model.pip_package], should_cancel)
     MODELS_FOLDER.mkdir(exist_ok=True)
     missing = [f for f in model.files if not (MODELS_FOLDER / f.name).is_file()]
     total = int(sum(f.size_mb for f in missing) * 1e6)  # until the real sizes are known
@@ -116,8 +167,12 @@ def download(model: CatalogModel, on_progress: ProgressFn | None = None, should_
 
 
 def delete(model: CatalogModel) -> None:
-    if model.built_in:
-        raise ValueError(f"{model.name} is built in")
+    """Delete the model's files (and uninstall its Python package). Raises OSError when it fails."""
+    if model.pip_package and _package_installed(model.pip_name):
+        try:
+            _pip(["uninstall", "-y", model.pip_name])
+        except RuntimeError as e:
+            raise OSError(str(e)) from e
     for file in model.files:
         path = MODELS_FOLDER / file.name
         path.unlink(missing_ok=True)

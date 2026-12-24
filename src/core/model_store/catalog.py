@@ -1,4 +1,6 @@
-"""Every model the Models manager can download (and delete again): note models and separation models.
+"""Every model the Models manager can download (and delete again): note, processing (separation) and rhythm models.
+The ones marked default are downloaded on the app's first start (gui/jobs.py). A model that comes inside its
+Python package (CREPE) is installed with pip instead.
 
 Files land in MODELS_FOLDER. Separation models use audio-separator's own file names and sources (its
 mirror first, then the original), so audio-separator finds them there and doesn't download them again.
@@ -8,7 +10,8 @@ Adding a model = one CatalogModel here + its id on the step / note model that us
 from dataclasses import dataclass, field
 
 NOTES = "notes"  # kinds: the manager's tabs
-SEPARATION = "separation"
+SEPARATION = "separation"  # the Processing tab
+RHYTHM = "rhythm"
 
 # separation groups, in the order shown
 STEMS = "Stems"
@@ -43,13 +46,15 @@ class ModelFile:
 @dataclass(frozen=True)
 class CatalogModel:
     id: str
-    kind: str  # NOTES | SEPARATION
+    kind: str  # NOTES | SEPARATION | RHYTHM
     name: str
     description: str
     licence: str
     files: tuple[ModelFile, ...]
     group: str = ""  # separation: STEMS / CLEAN_UP / GUITAR
-    built_in: bool = False  # always there: can't be installed or deleted here
+    default: bool = False  # downloaded on the app's first start (and again if missing when it starts)
+    pip_package: str = ""  # comes with this Python package (pinned, e.g. "torchcrepe==0.0.24"): installed with pip
+    pip_size_mb: float = 0  # the package's size (with what only it needs)
     gated: str = ""  # Hugging Face page where access must be requested first (needs the token)
     good_for: dict[str, int] = field(default_factory=dict)  # note models: GOOD_FOR key -> 0..3 (first guesses)
     speed_sec: float = 0  # note models: seconds for a 3-minute song, measured here (0 = not measured)
@@ -63,7 +68,12 @@ class CatalogModel:
 
     @property
     def size_mb(self) -> float:
-        return sum(f.size_mb for f in self.files)
+        return sum(f.size_mb for f in self.files) + self.pip_size_mb
+
+    @property
+    def pip_name(self) -> str:
+        """The pip package's name (without its version)."""
+        return self.pip_package.split("==")[0]
 
 
 def _separator_files(model: str, size_mb: float, config: str = "", mdxc: bool = True) -> tuple[ModelFile, ...]:
@@ -79,6 +89,7 @@ BASIC_PITCH = "basic_pitch"
 GAPS = "gaps"
 TORCHCREPE = "torchcrepe"
 KONG = "kong"
+BEAT_THIS = "beat_this"
 HFT = "hft"
 MR_MT3 = "mr_mt3"
 MT3_PYTORCH = "mt3_pytorch"
@@ -102,10 +113,17 @@ CATALOG: dict[str, CatalogModel] = {
             BASIC_PITCH,
             NOTES,
             "Basic Pitch",
-            "Spotify's small general note model for any instrument. Built in.",
+            "Spotify's small general note model for any instrument. Installed on the first start.",
             "Apache 2.0",
-            (ModelFile("basic_pitch_nmp.onnx", (), 0.2),),
-            built_in=True,
+            (
+                ModelFile(
+                    "basic_pitch_nmp.onnx",
+                    ("https://github.com/spotify/basic-pitch/raw/main/basic_pitch/saved_models/icassp_2022/nmp.onnx",),
+                    0.2,
+                    "2c3c1d144bfa61ad236e92e169c13535c880469a12a047d4e73451f2c059a0ec",
+                ),
+            ),
+            default=True,
             good_for={GUITAR_MUSIC: 1, PIANO_MUSIC: 2, VOICE_MUSIC: 1, MIX_MUSIC: 1},
             speed_sec=1,
         ),
@@ -129,10 +147,12 @@ CATALOG: dict[str, CatalogModel] = {
             TORCHCREPE,
             NOTES,
             "CREPE melody (torchcrepe)",
-            "Follows one melody line (voice, a solo instrument) very precisely. Comes with its Python package.",
+            "Follows one melody line (voice, a solo instrument) very precisely. Installed as a Python package "
+            "(torchcrepe, with pip).",
             "MIT",
             (),
-            built_in=True,
+            pip_package="torchcrepe==0.0.24",
+            pip_size_mb=90,
             good_for={GUITAR_MUSIC: 1, PIANO_MUSIC: 0, VOICE_MUSIC: 3, MIX_MUSIC: 0},
             speed_sec=13,  # full; tiny: about 3 s
         ),
@@ -331,6 +351,23 @@ CATALOG: dict[str, CatalogModel] = {
                 "mel_band_roformer_denoise_debleed_gabox.ckpt", 913, "config_mel_band_roformer_instrumental_gabox.yaml"
             ),
             group=CLEAN_UP,
+        ),
+        # ----- rhythm -----
+        CatalogModel(
+            BEAT_THIS,
+            RHYTHM,
+            "Beat This!",
+            "Finds the beats and bars (CPJKU, ISMIR 2024): used by Calculate rhythm. Installed on the first start.",
+            "MIT",
+            (
+                ModelFile(
+                    "beat_this-final0.ckpt",
+                    ("https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt",),
+                    81,
+                    "8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331",
+                ),
+            ),
+            default=True,
         ),
         # ----- separation: guitar -----
         CatalogModel(

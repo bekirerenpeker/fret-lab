@@ -6,7 +6,7 @@ from core.model_store import store
 from core.model_store.catalog import CATALOG, NOTES, RHYTHM, SEPARATION, SEPARATION_GROUPS
 from gui import jobs
 from gui.shared.guide import guide_button
-from gui.shared.model_card import model_card
+from gui.shared.model_card import ModelCard
 
 
 def models_dialog(on_close: Callable[[], object] | None = None) -> None:
@@ -30,30 +30,16 @@ def models_dialog(on_close: Callable[[], object] | None = None) -> None:
             separation_tab = ui.tab("Processing")
             rhythm_tab = ui.tab("Rhythm")
 
-        @ui.refreshable
-        def note_cards() -> None:
-            for model in CATALOG.values():
-                if model.kind == NOTES:
-                    model_card(model, refresh)
-
-        @ui.refreshable
-        def separation_cards() -> None:
-            for group in SEPARATION_GROUPS:
-                ui.label(group).classes("text-sm font-bold text-soft mt-2")
-                for model in CATALOG.values():
-                    if model.kind == SEPARATION and model.group == group:
-                        model_card(model, refresh)
-
-        @ui.refreshable
-        def rhythm_cards() -> None:
-            for model in CATALOG.values():
-                if model.kind == RHYTHM:
-                    model_card(model, refresh)
+        cards: list[ModelCard] = []
 
         def refresh() -> None:
-            note_cards.refresh()
-            separation_cards.refresh()
-            rhythm_cards.refresh()
+            for card in cards:
+                card.update_view()  # only the cards whose state changed are redrawn
+
+        def add_cards(kind: str, group: str | None = None) -> None:
+            for model in CATALOG.values():
+                if model.kind == kind and (group is None or model.group == group):
+                    cards.append(ModelCard(model, refresh))
 
         with ui.tab_panels(tabs, value=notes_tab).classes("w-full").style("height: 60vh"):
             with ui.tab_panel(notes_tab).classes("gap-2 p-1"):
@@ -63,11 +49,13 @@ def models_dialog(on_close: Callable[[], object] | None = None) -> None:
                     password=True,
                     password_toggle_button=True,
                 ).classes("w-full").on("blur", lambda e: store.save_token(e.sender.value))
-                note_cards()
+                add_cards(NOTES)
             with ui.tab_panel(separation_tab).classes("gap-2 p-1"):
-                separation_cards()
+                for group in SEPARATION_GROUPS:
+                    ui.label(group).classes("text-sm font-bold text-soft mt-2")
+                    add_cards(SEPARATION, group)
             with ui.tab_panel(rhythm_tab).classes("gap-2 p-1"):
-                rhythm_cards()
+                add_cards(RHYTHM)
 
         # progress of running downloads (they also change the cards when they end)
         seen = {"version": jobs.version}

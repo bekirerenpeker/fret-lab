@@ -43,8 +43,39 @@ def format_size(mb: float) -> str:
 _busy: dict[str, str] = {}  # model id -> what is being done to it ("Deleting…"), shown with a spinner
 
 
-def model_card(model: CatalogModel, on_change: Callable[[], None]) -> None:
-    """One model in the Models manager: what it is, licence, size, and install / downloading / delete."""
+class ModelCard(ui.column):
+    """One model in the Models manager. update_view() redraws only this card, and only when its state changed
+    (so the list around it isn't rebuilt: it keeps its scroll position)."""
+
+    def __init__(self, model: CatalogModel, on_change: Callable[[], None]) -> None:
+        super().__init__()
+        self.classes("w-full gap-0")
+        self.model = model
+        self.on_change = on_change
+        self._shown: tuple | None = None
+        self.update_view()
+
+    def _state(self) -> tuple:
+        download = jobs.downloads.get(self.model.id)
+        progress = (
+            (download.state, download.cancel_requested, download.done, download.total, download.error)
+            if download
+            else None
+        )
+        return store.is_installed(self.model.id), _busy.get(self.model.id), progress
+
+    def update_view(self) -> None:
+        state = self._state()
+        if state == self._shown:
+            return
+        self._shown = state
+        self.clear()
+        with self:
+            _render(self.model, self.on_change)
+
+
+def _render(model: CatalogModel, on_change: Callable[[], None]) -> None:
+    """What it is, licence, size, and install / downloading / delete."""
     installed = store.is_installed(model.id)
     download = jobs.downloads.get(model.id)
     with ui.card().props("flat bordered").classes("w-full p-3 gap-1"):

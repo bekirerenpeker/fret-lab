@@ -1,18 +1,23 @@
 """Background jobs (processing a track, calculating its notes or rhythm) and model downloads. They don't belong
 to a page: pages only watch them.
 
-One job at a time, of any kind. A finished job stays in `jobs` (so pages can show its result)
+One job at a time, of any kind (they share the GPU). A finished job stays in `jobs` (so pages can show its result)
 until it's cleared or a new job starts on that track.
+
+Light jobs (sheet music, fretting, tab: CPU only, seconds) have their own slot, `light_jobs`: they don't wait for
+the jobs above or block them; one at a time per track. They can't be cancelled.
 """
 
 import copy
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from nicegui import app, background_tasks, run
 
 from core.actions.notes import calculate_raw, update_notes
+from core.actions.parts import for_enabled_parts
 from core.actions.processing import process_track
-from core.actions.rhythm import calculate_rhythm, copy_rhythm
+from core.actions.rhythm import calculate_rhythm, copy_rhythm, load_rhythm
 from core.model_store import store
 from core.model_store.catalog import CATALOG
 from core.notes.note_models import NOTE_MODELS
@@ -29,12 +34,18 @@ CANCELLED = "cancelled"
 PROCESSING = "processing"  # job kinds
 NOTES = "notes"
 RHYTHM = "rhythm"
+SHEET_MUSIC = "sheet_music"  # light job kinds
+FRETTING = "fretting"
+TAB = "tab"
 
 # per kind: (what the track is doing, for messages; the job's name, for status labels)
 _KIND_TEXTS = {
     PROCESSING: ("being processed", "Processing"),
     NOTES: ("calculating notes", "Calculating notes"),
     RHYTHM: ("calculating rhythm", "Calculating rhythm"),
+    SHEET_MUSIC: ("generating sheet music", "Generating sheet music"),
+    FRETTING: ("calculating the fretting", "Calculating fretting"),
+    TAB: ("generating the tab", "Generating tab"),
 }
 
 
@@ -51,6 +62,8 @@ class Job:
     error: str | None = None
     new_track_names: list[str] = field(default_factory=list)
     copied_from: str | None = None  # rhythm jobs: name of the track the rhythm is copied from
+    warning: str | None = None  # light jobs: the parts that failed (the others worked)
+    gpu: bool = True  # runs a model: one such job at a time (a rhythm copied as it is doesn't)
     model_name: str | None = None  # notes jobs: the note model used
     cancel_requested: bool = False
 
@@ -83,12 +96,13 @@ class Job:
             return "Cancelling…"
         if self.kind == PROCESSING:
             return f"Processing {self.step_index}/{self.step_count}"
-        if self.step_fraction == 0 and self.copied_from is None:  # every model reports progress once it runs
+        if self.kind in (NOTES, RHYTHM) and self.step_fraction == 0 and self.copied_from is None:  # every model reports progress once it runs
             return "Loading the model…"
         return f"{self.name}…"
 
 
 jobs: dict[str, Job] = {}  # track_id -> its job
+light_jobs: dict[str, Job] = {}  # track_id -> its sheet music / fretting / tab job
 
 # bumped whenever a job starts, finishes or is cleared: pages poll it to know when to rebuild
 version = 0
@@ -106,7 +120,8 @@ def cancel(item: "Job | Download") -> None:
 
 
 def running_job() -> Job | None:
-    return next((job for job in jobs.values() if job.state == RUNNING), None)
+    """The running job that uses the GPU (only one at a time)."""
+    return next((job for job in jobs.values() if job.state == RUNNING and job.gpu), None)
 
 
 def is_running(track_id: str) -> bool:
@@ -120,11 +135,13 @@ def job_of_kind(track_id: str, kind: str) -> Job | None:
     return job if job is not None and job.kind == kind else None
 
 
-def _new_job(track_id: str, track_name: str, kind: str) -> Job:
-    other = running_job()
+def _new_job(track_id: str, track_name: str, kind: str, gpu: bool = True) -> Job:
+    other = running_job() if gpu else None
+    if other is None and is_running(track_id):  # one job per track (also one that doesn't use the GPU)
+        other = jobs[track_id]
     if other:
         raise RuntimeError(f'Wait: "{other.track_name}" is {other.doing_text}')
-    job = Job(track_id, track_name, kind)
+    job = Job(track_id, track_name, kind, gpu=gpu)
     jobs[track_id] = job
     _bump()
     return job
@@ -154,13 +171,56 @@ def start_rhythm(
 ) -> Job:
     """Find the track's beats and bars with these settings, or copy them from copy_from = (track id, name)
     (calculated there first with these settings if it has no rhythm yet)."""
-    job = _new_job(track_id, track_name, RHYTHM)
+    # copying a rhythm that is there needs no model: it doesn't wait for (or block) the GPU jobs
+    gpu = copy_from is None or load_rhythm(project_folder, copy_from[0]) is None
+    job = _new_job(track_id, track_name, RHYTHM, gpu)
     job.step_name, job.step_index, job.step_count = "Calculating rhythm", 1, 1
     job.copied_from = copy_from[1] if copy_from else None
     background_tasks.create(
         _run_rhythm(job, project_folder, copy.deepcopy(settings), copy_from[0] if copy_from else None)
     )
     return job
+
+
+def light_running(track_id: str) -> Job | None:
+    job = light_jobs.get(track_id)
+    return job if job is not None and job.state == RUNNING else None
+
+
+def start_light(
+    project_folder: str, track_id: str, track_name: str, kind: str, action: Callable[[str], object]
+) -> Job:
+    """Run action(part_id) for every part that is on (for_enabled_parts), in the background. Raises RuntimeError
+    if the track has a light job running already."""
+    other = light_running(track_id)
+    if other:
+        raise RuntimeError(f"Wait: the track is {other.doing_text}")
+    job = Job(track_id, track_name, kind, gpu=False)
+    light_jobs[track_id] = job
+    _bump()
+    background_tasks.create(_run_light(job, project_folder, action))
+    return job
+
+
+async def _run_light(job: Job, project_folder: str, action: Callable[[str], object]) -> None:
+    try:
+        done, errors = await run.io_bound(for_enabled_parts, project_folder, job.track_id, action)
+    except Exception as e:
+        done, errors = 0, [str(e) or type(e).__name__]
+    if done:
+        job.state = DONE
+        job.warning = "\n".join(errors) if errors else None
+    else:
+        job.state = FAILED
+        job.error = "\n".join(errors)
+    _bump()
+
+
+def clear_light_job(track_id: str) -> None:
+    job = light_jobs.get(track_id)
+    if job and job.state != RUNNING:
+        del light_jobs[track_id]
+        _bump()
 
 
 def clear_job(track_id: str) -> None:

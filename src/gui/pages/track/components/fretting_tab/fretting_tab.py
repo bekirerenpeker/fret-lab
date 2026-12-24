@@ -19,7 +19,7 @@ from gui.pages.track.components.fretting_tab.fretting_sidebar import FrettingSid
 from gui.pages.track.components.part_picker import PartPicker
 from gui.pages.track.components.fretting_tab.tab_roll import TabRoll
 from gui.pages.track.components.rhythm_tab.beat_lines import BeatLines
-from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, input_buttons, missing_inputs
+from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, go_button, inputs_ready
 
 LANE_HEIGHT = 40
 
@@ -64,7 +64,7 @@ class FrettingTab(ui.column):
         track_id = self.track.guid
         part, for_part = self._picker.update(project_folder)
         rhythm = load_rhythm(project_folder, track_id)
-        if rhythm is None or load_quantized(project_folder, track_id) is None:
+        if not inputs_ready(self.track) or load_quantized(project_folder, track_id) is None:
             self._show_message("quantized")
             return
         if part is None:
@@ -132,7 +132,7 @@ class FrettingTab(ui.column):
         self.show()
 
     def _show_message(self, which: str, for_part: str = "") -> None:
-        key = which + for_part + (str(missing_inputs(self.track)) if which == "quantized" else "")
+        key = which + for_part
         if self._message == key:
             return
         self._body.clear()
@@ -150,8 +150,9 @@ class FrettingTab(ui.column):
                     ui.label(f"No fretting{for_part} yet.")
             if which == "quantized":
                 ui.label("It needs the notes and the rhythm.").classes("text-sm")
-                input_buttons(self.track, self.actions)
-            elif which != "off" and self.actions:
+            if which in ("quantized", "off"):
+                go_button(self.actions, "Quantized")
+            elif self.actions:
                 action_button("Calculate fretting…", "tune", self.actions.calculate_fretting)
 
     def _build(self) -> None:

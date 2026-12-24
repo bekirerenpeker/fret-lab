@@ -11,6 +11,7 @@ from gui.pages.track.components.notes_dialog import notes_dialog
 from gui.pages.track.components.rhythm_dialog import rhythm_dialog
 from gui.pages.track.components.sheet_music_dialog import sheet_music_dialog
 from gui.pages.track.components.tab_dialog import tab_dialog
+from gui.pages.track.components.track_actions import inputs_ready
 from gui.shared.confirm_dialog import confirm_cancel
 from gui.shared.guide import guide_button
 
@@ -41,7 +42,13 @@ def _open_processing(track: Track) -> None:
 
 @ui.refreshable
 def _job_status(track: Track) -> None:
-    """Progress bar + cancel while this track's notes or rhythm are being calculated."""
+    """Progress bar + cancel while this track's notes or rhythm are being calculated; a spinner while its sheet
+    music / fretting / tab is (both can run at once)."""
+    light = jobs.light_running(track.guid)
+    if light is not None:  # sheet music / fretting / tab: no progress to show, no cancel
+        with ui.row().classes("items-center gap-2 no-wrap"):
+            ui.spinner(size="sm")
+            ui.label(light.status_text).classes("text-sm text-muted")
     job = _header_job(track)
     if job is None or job.state != jobs.RUNNING:
         return
@@ -52,6 +59,30 @@ def _job_status(track: Track) -> None:
             "Cancel"
         ).bind_visibility_from(job, "cancel_requested", backward=lambda c: not c)
         ui.spinner(size="sm").bind_visibility_from(job, "cancel_requested")  # cancelling: until it stops
+
+
+_LIGHT_DONE = {
+    jobs.SHEET_MUSIC: ("Sheet music generated", "generate the sheet music"),
+    jobs.FRETTING: ("Fretting calculated", "calculate the fretting"),
+    jobs.TAB: ("Tab generated", "generate the tab"),
+}
+
+
+async def _report_light(track: Track, on_done: "dict[str, DoneFn]") -> None:
+    """The track's sheet music / fretting / tab job finished: say how it went, then forget it."""
+    job = jobs.light_jobs.get(track.guid)
+    if job is None or job.state == jobs.RUNNING:
+        return
+    jobs.clear_light_job(track.guid)
+    done_text, what = _LIGHT_DONE[job.kind]
+    if job.state == jobs.FAILED:
+        ui.notify(f"Could not {what}: {job.error}", type="negative", multi_line=True)
+        return
+    if job.warning:
+        ui.notify(f"Could not {what} for every part:\n{job.warning}", type="warning", multi_line=True)
+    else:
+        ui.notify(done_text, type="positive")
+    await on_done[job.kind]()
 
 
 def _done_text(job: jobs.Job) -> str:
@@ -114,20 +145,20 @@ def track_header(
             ui.menu_item("Process audio…", on_click=lambda: _open_processing(track))
             ui.menu_item("Calculate notes…", on_click=lambda: notes_dialog(track))
             ui.menu_item("Calculate rhythm…", on_click=lambda: rhythm_dialog(track))
-            with ui.menu_item(on_click=lambda: sheet_music_dialog(track, on_sheet_music_generated)) as sheet_item:
+            with ui.menu_item(on_click=lambda: sheet_music_dialog(track)) as sheet_item:
                 with ui.item_section():
                     ui.item_label("Generate sheet music…")
                     # a disabled item can't show a tooltip: the reason is written under it
                     sheet_reason = ui.item_label("Needs quantized notes: open the Quantized tab first").props(
                         "caption"
                     )
-            with ui.menu_item(on_click=lambda: fretting_dialog(track, on_fretting_calculated)) as fretting_item:
+            with ui.menu_item(on_click=lambda: fretting_dialog(track)) as fretting_item:
                 with ui.item_section():
                     ui.item_label("Calculate fretting…")
                     fretting_reason = ui.item_label("Needs quantized notes: open the Quantized tab first").props(
                         "caption"
                     )
-            with ui.menu_item(on_click=lambda: tab_dialog(track, on_tab_generated)) as tab_item:
+            with ui.menu_item(on_click=lambda: tab_dialog(track)) as tab_item:
                 with ui.item_section():
                     ui.item_label("Generate tab…")
                     tab_reason = ui.item_label("Needs a fretting: use Calculate fretting… first").props("caption")
@@ -137,8 +168,8 @@ def track_header(
         the tab once a part that is on has a fretting (they may be new)."""
         folder = state.project_folder
         parts = enabled_parts(folder, track.guid) if folder is not None else []
-        quantized = bool(parts)
-        fretted = folder is not None and any(fretting_file(folder, track.guid, p.id).is_file() for p in parts)
+        quantized = bool(parts) and inputs_ready(track)  # the saved quantized notes may be from older notes
+        fretted = quantized and folder is not None and any(fretting_file(folder, track.guid, p.id).is_file() for p in parts)
         for item, reason, ready in (
             (sheet_item, sheet_reason, quantized),
             (fretting_item, fretting_reason, quantized),
@@ -160,5 +191,13 @@ def track_header(
             seen_version = jobs.version
             _job_status.refresh()
             await _report_finished(track, {jobs.NOTES: on_notes_calculated, jobs.RHYTHM: on_rhythm_calculated})
+            await _report_light(
+                track,
+                {
+                    jobs.SHEET_MUSIC: on_sheet_music_generated,
+                    jobs.FRETTING: on_fretting_calculated,
+                    jobs.TAB: on_tab_generated,
+                },
+            )
 
     ui.timer(0.5, watch_jobs)

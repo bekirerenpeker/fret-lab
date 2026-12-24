@@ -12,7 +12,7 @@ from core.models.track import Track
 from gui import state
 from gui.pages.track.components.part_picker import PartPicker
 from gui.pages.track.components.sheet_music_tab.score_view import ScoreView
-from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, input_buttons, missing_inputs
+from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, go_button, inputs_ready
 
 
 class SheetMusicTab(ui.column):
@@ -51,7 +51,7 @@ class SheetMusicTab(ui.column):
         self.built = True
         track_id = self.track.guid
         part, for_part = self._picker.update(project_folder)
-        if load_quantized(project_folder, track_id) is None:
+        if not inputs_ready(self.track) or load_quantized(project_folder, track_id) is None:
             self._show_message("quantized")
             return
         if part is None:
@@ -80,7 +80,7 @@ class SheetMusicTab(ui.column):
         self._view.fit()
 
     def _show_message(self, which: str, for_part: str = "") -> None:
-        key = which + for_part + (str(missing_inputs(self.track)) if which == "quantized" else "")
+        key = which + for_part
         if self._message == key:
             return
         self._body.clear()
@@ -99,8 +99,9 @@ class SheetMusicTab(ui.column):
                     ui.label(f"No sheet music{for_part} yet.")
             if which == "quantized":
                 ui.label("It needs the notes and the rhythm.").classes("text-sm")
-                input_buttons(self.track, self.actions)
-            elif which != "off" and self.actions:
+            if which in ("quantized", "off"):
+                go_button(self.actions, "Quantized")
+            elif self.actions:
                 action_button("Generate sheet music…", "queue_music", self.actions.generate_sheet_music)
 
     def _build(self, part_id: str) -> None:

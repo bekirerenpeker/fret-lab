@@ -28,8 +28,9 @@ async def _rename(track: Track) -> None:
 
 
 async def _delete(track: Track) -> None:
-    if jobs.is_running(track.guid):
-        doing = jobs.jobs[track.guid].doing_text
+    busy = jobs.jobs.get(track.guid) if jobs.is_running(track.guid) else jobs.light_running(track.guid)
+    if busy:
+        doing = busy.doing_text
         ui.notify(f"This track is {doing}: it can't be deleted now", type="warning")
         return
     if not (await confirm_delete(track.name) and state.project_folder):
@@ -60,6 +61,10 @@ def _open(track: Track, button: ui.button) -> None:
 
 def _job_status(track: Track) -> None:
     """Spinner + "Processing n/N" / "Calculating notes…" / ... while a job runs, a red badge if it failed."""
+    light = jobs.light_running(track.guid)
+    if light is not None:  # sheet music / fretting / tab
+        ui.spinner(size="sm")
+        ui.label(light.status_text).classes("text-sm text-muted")
     job = jobs.jobs.get(track.guid)
     if job is None:
         return
@@ -116,7 +121,7 @@ def track_card(track: Track) -> None:
         delete_button = ui.button(icon="delete", on_click=lambda: _delete(track)).props(
             "flat round dense"
         )
-        if jobs.is_running(track.guid) or deleting:
+        if jobs.is_running(track.guid) or jobs.light_running(track.guid) or deleting:
             delete_button.disable()
         if deleting:
             edit_button.disable()

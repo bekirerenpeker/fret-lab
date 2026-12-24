@@ -6,7 +6,7 @@ from gui import state
 from gui.pages.track.components.audio_tab.audio_view import AudioView
 from gui.pages.track.components.audio_tab.channel_lane import ChannelLane
 from gui.pages.track.components.rhythm_tab.beat_lines import BeatLines
-from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, input_buttons, missing_inputs
+from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, go_button, inputs_ready
 
 
 class RhythmTab(ui.column):

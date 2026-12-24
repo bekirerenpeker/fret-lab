@@ -24,7 +24,7 @@ from gui.pages.track.components.audio_tab.channel_lane import ChannelLane
 from gui.pages.track.components.notes_tab.piano_roll import PianoRoll
 from gui.pages.track.components.quantized_tab.quantized_sidebar import QuantizedSidebar
 from gui.pages.track.components.rhythm_tab.beat_lines import BeatLines
-from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, input_buttons, missing_inputs
+from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, go_button, inputs_ready
 
 LANE_HEIGHT = 40
 
@@ -185,7 +185,11 @@ class QuantizedTab(ui.column):
                 ui.icon("piano" if notes_missing else "timer", size="md")
                 ui.label(f"No {missing} yet.")
             ui.label("Both are needed to place the notes in bars and beats.").classes("text-sm")
-            input_buttons(self.track, self.actions)
+            with ui.row().classes("items-center gap-2"):
+                if notes_missing:
+                    go_button(self.actions, "Notes")
+                if rhythm_missing:
+                    go_button(self.actions, "Rhythm")
 
     def _build(self) -> None:
         track = self.track

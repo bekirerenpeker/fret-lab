@@ -1,26 +1,23 @@
-from collections.abc import Awaitable, Callable
-
-from nicegui import run, ui
+from nicegui import ui
 
 from core.actions.fretting import calculate_fretting, load_fretting, load_fretting_setup
-from core.actions.parts import for_enabled_parts
 from core.fretting.harmonics import OFFERED_NODES, offered_nodes
 from core.fretting.settings import FrettingSetup, default_max_fret
 from core.fretting.tunings import BASS_STRING_COUNTS, CUSTOM, PRESETS, STRING_COUNTS, note_name, parse_note
 from core.models.track import Track
-from gui import state
-from gui.pages.track.components.part_picker import current_part, parts_note, report
+from gui import jobs, state
+from gui.pages.track.components.part_picker import current_part, parts_note, start_background
 
 MAX_CAPO = 12
 MAX_FRET_LIMIT = 30
 MAX_TRANSPOSE = 24
 
 
-async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[None]]) -> None:
+async def fretting_dialog(track: Track) -> None:
     """ "Calculate fretting…": the instrument (strings, tuning, capo, max fret; starting from the last used),
     transposing and fitting the notes into its range, Calculate. Gives every note of the score of every part
-    that is on (the same setup for each) a string and a fret in the background; on_calculated runs
-    afterwards. Starts from the setup of the part shown in the tabs."""
+    that is on (the same setup for each) a string and a fret: Calculate closes it and runs it as a background
+    job (its progress in the track header). Starts from the setup of the part shown in the tabs."""
     project_folder = state.project_folder
     if project_folder is None:
         return
@@ -104,12 +101,8 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
         error = ui.label().classes("text-sm text-negative whitespace-pre-line")
         error.set_visibility(False)
         with ui.row().classes("w-full items-center no-wrap gap-2 mt-2"):
-            with ui.row().classes("items-center gap-2") as running:
-                ui.spinner(size="sm")
-                ui.label("Calculating…").classes("text-sm text-soft")
-            running.set_visibility(False)
             ui.space()
-            cancel_button = ui.button("Cancel", on_click=dialog.close).props("flat")
+            ui.button("Cancel", on_click=dialog.close).props("flat")
             calculate_button = ui.button("Calculate")
 
     fields: list[ui.input] = []
@@ -221,18 +214,7 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
     fit_check.on_value_change(lambda _: check())
     build_fields()
 
-    def set_running(on: bool) -> None:
-        running.set_visibility(on)
-        cancel_button.set_enabled(not on)
-        calculate_button.set_enabled(not on)
-        if on:  # the setup can't change while it runs; no closing by clicking outside / Esc
-            form.classes("pointer-events-none opacity-50")
-            dialog.props("persistent")
-        else:
-            form.classes(remove="pointer-events-none opacity-50")
-            dialog.props(remove="persistent")
-
-    async def calculate() -> None:
+    def calculate() -> None:
         if not check():
             return
         error.set_visibility(False)
@@ -248,20 +230,10 @@ async def fretting_dialog(track: Track, on_calculated: Callable[[], Awaitable[No
             harmonic_nodes=[node for node, check_box in node_checks.items() if check_box.value],
             fretted_harmonics=bool(fretted_switch.value),
         )
-        set_running(True)
-        done, errors = await run.io_bound(
-            for_enabled_parts,
-            project_folder,
-            track.guid,
-            lambda part_id: calculate_fretting(project_folder, track.guid, chosen, part_id),
-        )
-        set_running(False)
-        if not report(done, errors, "calculate the fretting", error):
-            check()
-            return
-        dialog.close()
-        ui.notify("Fretting calculated", type="positive")
-        await on_calculated()
+        if start_background(
+            track, jobs.FRETTING, lambda part_id: calculate_fretting(project_folder, track.guid, chosen, part_id), error
+        ):
+            dialog.close()
 
     calculate_button.on_click(calculate)
     await dialog

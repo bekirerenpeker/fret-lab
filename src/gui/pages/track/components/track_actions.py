@@ -21,6 +21,7 @@ class TrackActions:
     generate_sheet_music: Action
     calculate_fretting: Action
     generate_tab: Action
+    go_to: Callable[[str], None]  # switch to a tab (by its name)
 
 
 # an empty tab's message: near the top, its panel down to the bottom of the window
@@ -40,13 +41,13 @@ def missing_inputs(track: Track) -> tuple[bool, bool]:
     return not has_raw(folder, track.guid), load_rhythm(folder, track.guid) is None
 
 
-def input_buttons(track: Track, actions: TrackActions | None) -> None:
-    """Buttons for what the quantized notes still need: notes and / or rhythm."""
-    if actions is None:
-        return
-    notes_missing, rhythm_missing = missing_inputs(track)
-    with ui.row().classes("items-center gap-2"):
-        if notes_missing:
-            action_button("Calculate notes…", "piano", actions.calculate_notes)
-        if rhythm_missing:
-            action_button("Calculate rhythm…", "timer", actions.calculate_rhythm)
+def inputs_ready(track: Track) -> bool:
+    """The track has notes and a rhythm: the quantized notes (and everything after them) can be made."""
+    return not any(missing_inputs(track))
+
+
+def go_button(actions: TrackActions | None, tab: str) -> None:
+    """An empty tab that can't be filled yet: a button to the tab it needs first (which, if it isn't ready
+    either, offers the one before it)."""
+    if actions is not None:
+        action_button(f"Go to the {tab} tab", "arrow_forward", lambda: actions.go_to(tab)).props("outline")

@@ -7,7 +7,7 @@ from core.models.track import Track
 from gui import state
 from gui.pages.track.components.part_picker import PartPicker
 from gui.pages.track.components.sheet_music_tab.score_view import ScoreView
-from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, input_buttons, missing_inputs
+from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, go_button, inputs_ready
 
 FRETTING_OLD_TEXT = "The fretting is out of date: calculate it again in the Fretting tab."
 TAB_OLD_TEXT = "The fretting or settings changed since this was made."
@@ -49,6 +49,9 @@ class TabSheetTab(ui.column):
         self.built = True
         track_id = self.track.guid
         part, for_part = self._picker.update(project_folder)
+        if not inputs_ready(self.track):  # no notes / rhythm: no fretting can be made yet
+            self._show_message("fretting", for_part)
+            return
         if part is None and load_quantized(project_folder, track_id) is not None:
             self._show_message("off")
             return
@@ -137,7 +140,9 @@ class TabSheetTab(ui.column):
                     ui.label(f"No fretting{for_part} yet: the tab is written from it.")
                 else:
                     ui.label(f"No tab{for_part} yet.")
-            if which == "fretting" and self.actions:
-                action_button("Calculate fretting…", "tune", self.actions.calculate_fretting)
-            elif which not in ("off", "fretting") and self.actions:
+            if which == "fretting":
+                go_button(self.actions, "Fretting")
+            elif which == "off":
+                go_button(self.actions, "Quantized")
+            elif self.actions:
                 action_button("Generate tab…", "queue_music", self.actions.generate_tab)

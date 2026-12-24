@@ -4,6 +4,8 @@ from nicegui import ui
 
 from core.actions.parts import enabled_parts
 from core.models.quantized import QuantizedPart
+from core.models.track import Track
+from gui import jobs, state
 
 _picked: dict[str, str] = {}  # track id -> the part picked last (shared by the tabs, kept while the app runs)
 
@@ -52,13 +54,15 @@ def parts_note(parts: list[QuantizedPart]) -> str:
     return f" For: {', '.join(p.name for p in parts)}." if len(parts) > 1 else ""
 
 
-def report(done: int, errors: list[str], what: str, error_label: ui.label) -> bool:
-    """After a dialog calculated every part (for_enabled_parts): nothing worked -> the errors in the dialog
-    (False: it stays open); else a notice with the parts that failed, if any, and True."""
-    if not done:
-        error_label.set_text(f"Could not {what}: " + "\n".join(errors))
+def start_background(track: Track, kind: str, action: Callable[[str], object], error_label: ui.label) -> bool:
+    """A dialog's action as a background job (jobs.start_light, for every part that is on); the track header
+    shows its progress and result. False (the reason in the dialog: it stays open) if it can't start."""
+    if state.project_folder is None:
+        return False
+    try:
+        jobs.start_light(state.project_folder, track.guid, track.name, kind, action)
+    except RuntimeError as e:
+        error_label.set_text(str(e))
         error_label.set_visibility(True)
         return False
-    if errors:
-        ui.notify(f"Could not {what} for every part:\n" + "\n".join(errors), type="warning", multi_line=True)
     return True

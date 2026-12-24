@@ -142,8 +142,9 @@ def track_details(track_id: str) -> None:
     actions = TrackActions(
         calculate_notes=lambda: notes_dialog(track),
         calculate_rhythm=lambda: rhythm_dialog(track),
-        generate_sheet_music=lambda: sheet_music_dialog(track, sheet_music_generated),
-        calculate_fretting=lambda: fretting_dialog(track, fretting_calculated),
-        generate_tab=lambda: tab_dialog(track, tab_generated),
+        generate_sheet_music=lambda: sheet_music_dialog(track),
+        calculate_fretting=lambda: fretting_dialog(track),
+        generate_tab=lambda: tab_dialog(track),
+        go_to=lambda name: tabs.set_value(name),  # the tabs are made just below
     )
     tabs, notes_tab, rhythm_tab, quantized_tab, sheet_music_tab, fretting_tab, tab_sheet_tab = track_tabs(track, actions)

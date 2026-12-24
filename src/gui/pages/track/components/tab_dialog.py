@@ -1,23 +1,21 @@
-from collections.abc import Awaitable, Callable
+from nicegui import ui
 
-from nicegui import run, ui
-
-from core.actions.parts import for_enabled_parts
 from core.actions.tab import generate_tab, has_tab, load_tab_settings
 from core.models.track import Track
 from core.serialize import class_from_dict, dict_from_class
 from core.tab.settings import TabSettings
-from gui import state
+from gui import jobs, state
 from gui.pages.process.components.settings_form import settings_form
-from gui.pages.track.components.part_picker import current_part, parts_note, report
+from gui.pages.track.components.part_picker import current_part, parts_note, start_background
 
 
-async def tab_dialog(track: Track, on_generated: Callable[[], Awaitable[None]]) -> None:
+async def tab_dialog(track: Track) -> None:
     """ "Generate tab…": the settings (starting from the ones last used; the first time from the sheet
     music's), Generate.
 
-    Writes the tab of every part that is on (the same settings for each) from its fretting in the background;
-    on_generated runs afterwards. Starts from the settings of the part shown in the tabs.
+    Generate closes it and writes the tab of every part that is on (the same settings for each) from its
+    fretting as a background job (its progress in the track header). Starts from the settings of the part
+    shown in the tabs.
     """
     project_folder = state.project_folder
     if project_folder is None:
@@ -39,41 +37,16 @@ async def tab_dialog(track: Track, on_generated: Callable[[], Awaitable[None]]) 
         error = ui.label().classes("text-sm text-negative whitespace-pre-line")
         error.set_visibility(False)
         with ui.row().classes("w-full items-center no-wrap gap-2 mt-2"):
-            with ui.row().classes("items-center gap-2") as running:
-                ui.spinner(size="sm")
-                ui.label("Generating…").classes("text-sm text-soft")
-            running.set_visibility(False)
             ui.space()
-            cancel_button = ui.button("Cancel", on_click=dialog.close).props("flat")
+            ui.button("Cancel", on_click=dialog.close).props("flat")
             generate_button = ui.button("Generate")
 
-    def set_running(on: bool) -> None:
-        running.set_visibility(on)
-        for button in (cancel_button, generate_button):
-            button.set_enabled(not on)
-        if on:  # the settings can't change while it runs; no closing by clicking outside / Esc
-            form.classes("pointer-events-none opacity-50")
-            dialog.props("persistent")
-        else:
-            form.classes(remove="pointer-events-none opacity-50")
-            dialog.props(remove="persistent")
-
-    async def generate() -> None:
-        error.set_visibility(False)
-        set_running(True)
+    def generate() -> None:
         settings = class_from_dict(TabSettings, values)
-        done, errors = await run.io_bound(
-            for_enabled_parts,
-            project_folder,
-            track.guid,
-            lambda part_id: generate_tab(project_folder, track.guid, settings, part_id),
-        )
-        set_running(False)
-        if not report(done, errors, "generate the tab", error):
-            return
-        dialog.close()
-        ui.notify("Tab generated", type="positive")
-        await on_generated()
+        if start_background(
+            track, jobs.TAB, lambda part_id: generate_tab(project_folder, track.guid, settings, part_id), error
+        ):
+            dialog.close()
 
     generate_button.on_click(generate)
     await dialog

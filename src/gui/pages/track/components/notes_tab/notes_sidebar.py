@@ -10,6 +10,7 @@ from core.notes.instruments import FAMILIES
 from core.notes.note_models import NOTE_MODELS, NoteModel
 from core.serialize import class_from_dict
 from gui.pages.process.components.settings_form import settings_form
+from gui.shared.busy import busy_label
 
 CLEANUP_ITEM = "cleanup"  # key of the cleanup item in `expanded`
 FAMILY_ITEM = "family"  # keys of the open instrument families in `expanded`: family/<name>
@@ -34,6 +35,7 @@ class NotesSidebar:
         on_instruments_change: Callable[[list[str], bool], object],
     ) -> None:
         self.on_region_change = on_region_change
+        self.updating = False  # the tab is bringing the notes up to date (a spinner in the header)
         self.on_cleanup_change = on_cleanup_change
         self.on_instruments_change = on_instruments_change
         self.instruments: list[Instrument] = []
@@ -79,14 +81,17 @@ class NotesSidebar:
     @ui.refreshable_method
     def _render(self) -> None:
         if not self.is_open:
-            ui.button(icon="chevron_left", on_click=self._toggle).props("flat round dense").tooltip(
-                "Show note settings"
-            )
+            with ui.column().classes("items-center gap-1"):
+                ui.button(icon="chevron_left", on_click=self._toggle).props("flat round dense").tooltip(
+                    "Show note settings"
+                )
+                ui.spinner(size="sm").bind_visibility_from(self, "updating")
             return
         with ui.column().classes("w-80 gap-2 shrink-0"):
             with ui.row().classes("w-full items-center no-wrap"):
                 ui.label("Note settings").classes("text-lg font-bold")
                 ui.space()
+                busy_label().bind_visibility_from(self, "updating")
                 ui.button(icon="chevron_right", on_click=self._toggle).props("flat round dense").tooltip(
                     "Hide note settings"
                 )

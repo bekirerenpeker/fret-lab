@@ -10,6 +10,7 @@ from core.quantize.strokes import STROKE_CHOICES
 from core.quantize.settings import QUANTIZE_SETTINGS_KEY, QuantizeSettings
 from gui import settings
 from gui.pages.process.components.settings_form import settings_form
+from gui.shared.busy import busy_label
 
 
 class QuantizedSidebar:
@@ -30,6 +31,7 @@ class QuantizedSidebar:
         on_marks_change: Callable[[str, bool], object],
     ) -> None:
         self.on_region_change = on_region_change
+        self.updating = False  # the tab is bringing the notes up to date (a spinner in the header)
         self.on_parts_change = on_parts_change
         self.on_marks_change = on_marks_change
         self.enabled = {HARMONICS: True, HIDDEN: True}  # the switches
@@ -98,14 +100,17 @@ class QuantizedSidebar:
     @ui.refreshable_method
     def _render(self) -> None:
         if not self.is_open:
-            ui.button(icon="chevron_left", on_click=self._toggle).props("flat round dense").tooltip(
-                "Show quantize settings"
-            )
+            with ui.column().classes("items-center gap-1"):
+                ui.button(icon="chevron_left", on_click=self._toggle).props("flat round dense").tooltip(
+                    "Show quantize settings"
+                )
+                ui.spinner(size="sm").bind_visibility_from(self, "updating")
             return
         with ui.column().classes("w-80 gap-2 shrink-0"):
             with ui.row().classes("w-full items-center no-wrap"):
                 ui.label("Quantize settings").classes("text-lg font-bold")
                 ui.space()
+                busy_label().bind_visibility_from(self, "updating")
                 ui.button(icon="chevron_right", on_click=self._toggle).props("flat round dense").tooltip(
                     "Hide quantize settings"
                 )

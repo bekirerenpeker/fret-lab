@@ -30,7 +30,13 @@ async def _confirm_cancel(job: jobs.Job) -> None:
         "Keep calculating",
         "Cancel calculating",
     ):
-        job.cancel_requested = True
+        jobs.cancel(job)
+
+
+def _open_processing(track: Track) -> None:
+    # the page takes a moment to build: a spinner meanwhile (gone with this page)
+    ui.notification("Opening the processing page…", spinner=True, timeout=None)
+    ui.navigate.to(f"/track/{track.guid}/process")
 
 
 @ui.refreshable
@@ -40,11 +46,12 @@ def _job_status(track: Track) -> None:
     if job is None or job.state != jobs.RUNNING:
         return
     with ui.row().classes("items-center gap-2 no-wrap"):
-        ui.label(f"{job.name}…").classes("text-sm text-muted")
+        ui.label().classes("text-sm text-muted").bind_text_from(job, "status_text")
         ui.linear_progress(show_value=False, size="8px").classes("w-40").bind_value_from(job, "step_fraction")
         ui.button(icon="close", on_click=lambda: _confirm_cancel(job)).props("flat round dense size=sm").tooltip(
             "Cancel"
-        )
+        ).bind_visibility_from(job, "cancel_requested", backward=lambda c: not c)
+        ui.spinner(size="sm").bind_visibility_from(job, "cancel_requested")  # cancelling: until it stops
 
 
 def _done_text(job: jobs.Job) -> str:
@@ -104,7 +111,7 @@ def track_header(
         ui.space()  # pushes the menu to the far right
         guide_button(open_tab)  # the guide of the tab open now
         with ui.button(icon="menu").props("flat"), ui.menu() as menu:
-            ui.menu_item("Process audio…", on_click=lambda: ui.navigate.to(f"/track/{track.guid}/process"))
+            ui.menu_item("Process audio…", on_click=lambda: _open_processing(track))
             ui.menu_item("Calculate notes…", on_click=lambda: notes_dialog(track))
             ui.menu_item("Calculate rhythm…", on_click=lambda: rhythm_dialog(track))
             with ui.menu_item(on_click=lambda: sheet_music_dialog(track, on_sheet_music_generated)) as sheet_item:

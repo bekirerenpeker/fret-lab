@@ -1,11 +1,12 @@
 from collections.abc import Callable
 from pathlib import Path
 
-from nicegui import ui
+from nicegui import run, ui
 
 from core.model_store import store
 from core.model_store.catalog import GOOD_FOR, GUITAR_MUSIC, MIX_MUSIC, PIANO_MUSIC, VOICE_MUSIC, CatalogModel
 from gui import jobs
+from gui.shared.busy import busy_label
 from gui.shared.confirm_dialog import confirm_delete
 
 
@@ -39,6 +40,9 @@ def format_size(mb: float) -> str:
     return f"{mb / 1000:.1f} GB"
 
 
+_busy: dict[str, str] = {}  # model id -> what is being done to it ("Deleting…"), shown with a spinner
+
+
 def model_card(model: CatalogModel, on_change: Callable[[], None]) -> None:
     """One model in the Models manager: what it is, licence, size, and install / downloading / delete."""
     installed = store.is_installed(model.id)
@@ -56,10 +60,12 @@ def model_card(model: CatalogModel, on_change: Callable[[], None]) -> None:
             size = store.size_on_disk_mb(model) if installed else model.size_mb
             ui.label(f"Size: {format_size(size)}" if installed else f"Size: about {format_size(size)}")
             ui.space()
-            if download and download.state == jobs.RUNNING:
-                ui.button("Cancel", on_click=lambda: setattr(download, "cancel_requested", True)).props(
-                    "flat dense size=sm"
-                )
+            if model.id in _busy:
+                busy_label(_busy[model.id])
+            elif download and download.state == jobs.RUNNING and download.cancel_requested:
+                busy_label("Cancelling…")
+            elif download and download.state == jobs.RUNNING:
+                ui.button("Cancel", on_click=lambda: _cancel(download, on_change)).props("flat dense size=sm")
             elif installed:
                 ui.button("Delete", icon="delete", on_click=lambda: _delete(model, on_change)).props(
                     "flat dense size=sm color=negative"
@@ -70,7 +76,7 @@ def model_card(model: CatalogModel, on_change: Callable[[], None]) -> None:
                 ui.button("Install", icon="download", on_click=lambda: _install(model, on_change)).props(
                     "dense size=sm"
                 )
-        if download and download.state == jobs.RUNNING:
+        if download and download.state == jobs.RUNNING and not download.cancel_requested:
             fraction = download.done / download.total if download.total else 0.0
             ui.linear_progress(value=fraction, show_value=False).props("rounded")
             ui.label(
@@ -81,6 +87,11 @@ def model_card(model: CatalogModel, on_change: Callable[[], None]) -> None:
             ).classes("text-xs text-muted")
         elif download and download.state == jobs.FAILED:
             ui.label(f"Download failed: {download.error}").classes("text-xs text-negative")
+
+
+def _cancel(download: jobs.Download, on_change: Callable[[], None]) -> None:
+    jobs.cancel(download)
+    on_change()  # "Cancelling…" until the download stops
 
 
 def _install(model: CatalogModel, on_change: Callable[[], None]) -> None:
@@ -95,8 +106,12 @@ async def _delete(model: CatalogModel, on_change: Callable[[], None]) -> None:
         return
     if not await confirm_delete(model.name):
         return
+    _busy[model.id] = "Uninstalling with pip…" if model.pip_package else "Deleting…"
+    on_change()
     try:
-        store.delete(model)
+        await run.io_bound(store.delete, model)  # a pip uninstall takes a few seconds
     except OSError as e:
         ui.notify(f"Could not delete: {e}", type="negative")
+    finally:
+        _busy.pop(model.id, None)
     on_change()

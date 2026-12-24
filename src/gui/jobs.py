@@ -75,6 +75,18 @@ class Job:
     def step_text(self) -> str:
         return f"Step {self.step_index} of {self.step_count}" if self.step_count else "Loading audio…"
 
+    @property
+    def status_text(self) -> str:
+        """Short status for labels (bound: it changes as the job goes): "Cancelling…" once a cancel was
+        asked, "Loading the model…" until a notes / rhythm job reports progress, else its name."""
+        if self.cancel_requested:
+            return "Cancelling…"
+        if self.kind == PROCESSING:
+            return f"Processing {self.step_index}/{self.step_count}"
+        if self.step_fraction == 0 and self.copied_from is None:  # every model reports progress once it runs
+            return "Loading the model…"
+        return f"{self.name}…"
+
 
 jobs: dict[str, Job] = {}  # track_id -> its job
 
@@ -85,6 +97,12 @@ version = 0
 def _bump() -> None:
     global version
     version += 1
+
+
+def cancel(item: "Job | Download") -> None:
+    """Ask a job or a download to stop (it stops at its next check; labels show "Cancelling…" meanwhile)."""
+    item.cancel_requested = True
+    _bump()
 
 
 def running_job() -> Job | None:

@@ -8,8 +8,9 @@ from gui.shared.confirm_dialog import confirm_cancel
 
 
 def _cancel(job: Job, button: ui.button) -> None:
-    job.cancel_requested = True
+    jobs.cancel(job)
     button.text = "Cancelling after this step…"
+    button.props("loading")  # a spinner in it, until the step ends
     button.disable()
 
 

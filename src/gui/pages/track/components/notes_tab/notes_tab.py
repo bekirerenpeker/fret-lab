@@ -94,6 +94,8 @@ class NotesTab(ui.column):
             self._again = True
             return
         self._busy = True
+        if self._sidebar is not None:
+            self._sidebar.updating = True
         try:
             while True:
                 self._again = False
@@ -105,6 +107,8 @@ class NotesTab(ui.column):
             return
         finally:
             self._busy = False
+            if self._sidebar is not None:
+                self._sidebar.updating = False
         if self._roll is not None and self._view is not None and self._sidebar is not None and notes is not None:
             flat = flat_notes(notes.notes)
             self._roll.set_notes(flat)

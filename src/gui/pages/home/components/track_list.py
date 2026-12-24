@@ -1,4 +1,4 @@
-from nicegui import ui
+from nicegui import run, ui
 
 from core.actions.track import (
     delete_track,
@@ -32,18 +32,29 @@ async def _delete(track: Track) -> None:
         doing = jobs.jobs[track.guid].doing_text
         ui.notify(f"This track is {doing}: it can't be deleted now", type="warning")
         return
-    if await confirm_delete(track.name) and state.project_folder:
-        delete_track(state.project_folder, track.guid)
-        track_list.refresh()
+    if not (await confirm_delete(track.name) and state.project_folder):
+        return
+    _deleting.add(track.guid)
+    track_list.refresh()  # its card: "Deleting…"
+    try:
+        await run.io_bound(delete_track, state.project_folder, track.guid)  # many stems / previews: a moment
+    except OSError as e:
+        ui.notify(f"Could not delete: {e}", type="negative")
+    finally:
+        _deleting.discard(track.guid)
+    track_list.refresh()
+
+
+_deleting: set[str] = set()  # ids of the tracks being deleted
 
 
 def _open(track: Track, button: ui.button) -> None:
     job = jobs.job_of_kind(track.guid, jobs.PROCESSING)
+    # the page takes a moment to build (waveform peaks): a spinner in the button meanwhile
+    button.props("loading")
     if job and job.state == jobs.RUNNING:  # being processed: go to its running view
         ui.navigate.to(f"/track/{track.guid}/process")
         return
-    # the track page takes a moment to build (waveform peaks): show a spinner meanwhile
-    button.props("loading")
     ui.navigate.to(f"/track/{track.guid}")
 
 
@@ -52,14 +63,9 @@ def _job_status(track: Track) -> None:
     job = jobs.jobs.get(track.guid)
     if job is None:
         return
-    if job.state == jobs.RUNNING and job.kind != jobs.PROCESSING:
+    if job.state == jobs.RUNNING:
         ui.spinner(size="sm")
-        ui.label(f"{job.name}…").classes("text-sm text-muted")
-    elif job.state == jobs.RUNNING:
-        ui.spinner(size="sm")
-        ui.label().classes("text-sm text-muted").bind_text_from(
-            job, "step_index", backward=lambda _: f"Processing {job.step_index}/{job.step_count}"
-        )
+        ui.label().classes("text-sm text-muted").bind_text_from(job, "status_text")
     elif job.state == jobs.FAILED:
         with ui.badge(f"{job.name} failed", color="negative"):
             ui.tooltip(job.error or "")
@@ -97,16 +103,23 @@ def track_card(track: Track) -> None:
     ):
         ui.icon("drag_indicator", size="sm").classes("text-faint cursor-move").tooltip("Drag to reorder")
         ui.label(track.name).classes("text-lg font-bold")
-        _job_status(track)
+        deleting = track.guid in _deleting
+        if deleting:
+            ui.spinner(size="sm")
+            ui.label("Deleting…").classes("text-sm text-muted")
+        else:
+            _job_status(track)
         ui.space()
-        ui.button(icon="edit", on_click=lambda: _rename(track)).props(
+        edit_button = ui.button(icon="edit", on_click=lambda: _rename(track)).props(
             "flat round dense"
         )
         delete_button = ui.button(icon="delete", on_click=lambda: _delete(track)).props(
             "flat round dense"
         )
-        if jobs.is_running(track.guid):
+        if jobs.is_running(track.guid) or deleting:
             delete_button.disable()
+        if deleting:
+            edit_button.disable()
         open_button = ui.button(icon="arrow_forward").props("flat round dense")
         open_button.on_click(lambda: _open(track, open_button))
     card.on("dragstart", lambda: _drag_start(track.guid))

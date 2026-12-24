@@ -143,6 +143,8 @@ class QuantizedTab(ui.column):
             self._again = True
             return
         self._busy = True
+        if self._sidebar is not None:
+            self._sidebar.updating = True
         try:
             while True:
                 self._again = False
@@ -154,6 +156,8 @@ class QuantizedTab(ui.column):
             return
         finally:
             self._busy = False
+            if self._sidebar is not None:
+                self._sidebar.updating = False
         if result is None or self._roll is None or self._view is None or self._lines is None or self._sidebar is None:
             return
         notes, note_parts, strokes, bar_fit, parts, harmonics, hidden = result

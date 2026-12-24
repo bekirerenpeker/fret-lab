@@ -12,6 +12,7 @@ from gui.pages.track.components.rhythm_tab.rhythm_tab import RhythmTab
 from gui.pages.track.components.sheet_music_tab.sheet_music_tab import SheetMusicTab
 from gui.pages.track.components.tab_sheet_tab.tab_sheet_tab import TabSheetTab
 from gui.pages.track.components.track_header import track_header
+from gui.shared.busy import busy_label
 
 
 async def _refresh_quantized(track: Track) -> None:
@@ -37,7 +38,11 @@ def track_tabs(
 ) -> tuple[ui.tabs, NotesTab, RhythmTab, QuantizedTab, SheetMusicTab, FrettingTab, TabSheetTab]:
     async def tab_changed(e) -> None:
         if e.value in ("Sheet Music", "Fretting", "Tab"):
-            await _refresh_quantized(track)
+            busy.set_visibility(True)  # it may take a moment: the tab would look stuck
+            try:
+                await _refresh_quantized(track)
+            finally:
+                busy.set_visibility(False)
         if e.value == "Notes":
             await notes_tab.show()  # built on first open; brings the notes up to date every time
         elif e.value == "Rhythm":
@@ -51,14 +56,18 @@ def track_tabs(
         elif e.value == "Tab":
             tab_sheet_tab.show()  # built on first open; reloads the tab if it was generated again
 
-    with ui.tabs(on_change=tab_changed).classes("w-full") as tabs:
-        audio_tab_handle = ui.tab("Audio").classes("w-full")
-        notes_tab_handle = ui.tab("Notes").classes("w-full")
-        rhythm_tab_handle = ui.tab("Rhythm").classes("w-full")
-        quantized_tab_handle = ui.tab("Quantized").classes("w-full")
-        sheet_music_tab_handle = ui.tab("Sheet Music").classes("w-full")
-        fretting_tab_handle = ui.tab("Fretting").classes("w-full")
-        tab_sheet_tab_handle = ui.tab("Tab").classes("w-full")
+    with ui.element("div").classes("w-full relative"):
+        with ui.tabs(on_change=tab_changed).classes("w-full") as tabs:
+            audio_tab_handle = ui.tab("Audio").classes("w-full")
+            notes_tab_handle = ui.tab("Notes").classes("w-full")
+            rhythm_tab_handle = ui.tab("Rhythm").classes("w-full")
+            quantized_tab_handle = ui.tab("Quantized").classes("w-full")
+            sheet_music_tab_handle = ui.tab("Sheet Music").classes("w-full")
+            fretting_tab_handle = ui.tab("Fretting").classes("w-full")
+            tab_sheet_tab_handle = ui.tab("Tab").classes("w-full")
+        # just under the tab bar, over the tab's content: no layout jump
+        busy = busy_label("Bringing the notes up to date…").classes("absolute right-2 -bottom-7 z-10")
+        busy.set_visibility(False)
     with ui.tab_panels(tabs, value=audio_tab_handle).classes("w-full"):
         with ui.tab_panel(audio_tab_handle):
             audio_tab(track)

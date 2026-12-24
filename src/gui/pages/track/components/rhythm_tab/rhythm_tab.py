@@ -6,6 +6,7 @@ from gui import state
 from gui.pages.track.components.audio_tab.audio_view import AudioView
 from gui.pages.track.components.audio_tab.channel_lane import ChannelLane
 from gui.pages.track.components.rhythm_tab.beat_lines import BeatLines
+from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, input_buttons, missing_inputs
 
 
 class RhythmTab(ui.column):
@@ -15,8 +16,9 @@ class RhythmTab(ui.column):
     time the tab is opened or the rhythm was calculated again, and shows the saved rhythm.
     """
 
-    def __init__(self, track: Track) -> None:
+    def __init__(self, track: Track, actions: TrackActions | None = None) -> None:
         super().__init__()
+        self.actions = actions  # the empty tab's buttons (the track menu's dialogs)
         self.classes("w-full gap-2")
         self.track = track
         self.built = False  # show() ran at least once
@@ -45,9 +47,12 @@ class RhythmTab(ui.column):
         self.clear()
         self._lines = None
         self._view = None
-        with self, ui.row().classes("w-full justify-center mt-12 items-center gap-2 text-muted"):
-            ui.icon("timer", size="md")
-            ui.label('No rhythm yet: use "Calculate rhythm…" in the track menu (top right).')
+        with self, ui.column().classes(EMPTY_CLASSES):
+            with ui.row().classes("items-center gap-2"):
+                ui.icon("timer", size="md")
+                ui.label("No rhythm yet.")
+            if self.actions:
+                action_button("Calculate rhythm…", "timer", self.actions.calculate_rhythm)
 
     def _build(self) -> None:
         track = self.track

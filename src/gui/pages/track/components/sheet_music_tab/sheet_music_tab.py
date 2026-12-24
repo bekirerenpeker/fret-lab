@@ -12,6 +12,7 @@ from core.models.track import Track
 from gui import state
 from gui.pages.track.components.part_picker import PartPicker
 from gui.pages.track.components.sheet_music_tab.score_view import ScoreView
+from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, input_buttons, missing_inputs
 
 
 class SheetMusicTab(ui.column):
@@ -25,8 +26,9 @@ class SheetMusicTab(ui.column):
     last-used settings).
     """
 
-    def __init__(self, track: Track) -> None:
+    def __init__(self, track: Track, actions: TrackActions | None = None) -> None:
         super().__init__()
+        self.actions = actions  # the empty tab's buttons (the track menu's dialogs)
         self.classes("w-full gap-2")
         self.track = track
         self.built = False  # show() ran at least once
@@ -78,14 +80,15 @@ class SheetMusicTab(ui.column):
         self._view.fit()
 
     def _show_message(self, which: str, for_part: str = "") -> None:
-        if self._message == which + for_part:
+        key = which + for_part + (str(missing_inputs(self.track)) if which == "quantized" else "")
+        if self._message == key:
             return
         self._body.clear()
         self._view = None
         self._notice = None
         self._shown = None
-        self._message = which + for_part
-        with self._body, ui.column().classes("w-full items-center mt-12 gap-2 text-muted"):
+        self._message = key
+        with self._body, ui.column().classes(EMPTY_CLASSES):
             with ui.row().classes("items-center gap-2"):
                 ui.icon("queue_music", size="md")
                 if which == "quantized":
@@ -93,11 +96,12 @@ class SheetMusicTab(ui.column):
                 elif which == "off":
                     ui.label("Every part is switched off: switch one on in the Quantized tab.")
                 else:
-                    ui.label(f'No sheet music{for_part} yet: use "Generate sheet music…" in the track menu (top right).')
+                    ui.label(f"No sheet music{for_part} yet.")
             if which == "quantized":
-                ui.label("Calculate the notes and the rhythm (track menu), then open the Quantized tab.").classes(
-                    "text-sm"
-                )
+                ui.label("It needs the notes and the rhythm.").classes("text-sm")
+                input_buttons(self.track, self.actions)
+            elif which != "off" and self.actions:
+                action_button("Generate sheet music…", "queue_music", self.actions.generate_sheet_music)
 
     def _build(self, part_id: str) -> None:
         with ui.row().classes(

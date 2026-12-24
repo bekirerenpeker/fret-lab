@@ -12,6 +12,12 @@ from gui.pages.track.components.rhythm_tab.rhythm_tab import RhythmTab
 from gui.pages.track.components.sheet_music_tab.sheet_music_tab import SheetMusicTab
 from gui.pages.track.components.tab_sheet_tab.tab_sheet_tab import TabSheetTab
 from gui.pages.track.components.track_header import track_header
+from gui.pages.track.components.fretting_dialog import fretting_dialog
+from gui.pages.track.components.notes_dialog import notes_dialog
+from gui.pages.track.components.rhythm_dialog import rhythm_dialog
+from gui.pages.track.components.sheet_music_dialog import sheet_music_dialog
+from gui.pages.track.components.tab_dialog import tab_dialog
+from gui.pages.track.components.track_actions import TrackActions
 from gui.shared.busy import busy_label
 
 
@@ -35,6 +41,7 @@ def _tab_name(value) -> str:
 
 def track_tabs(
     track: Track,
+    actions: TrackActions,
 ) -> tuple[ui.tabs, NotesTab, RhythmTab, QuantizedTab, SheetMusicTab, FrettingTab, TabSheetTab]:
     async def tab_changed(e) -> None:
         if e.value in ("Sheet Music", "Fretting", "Tab"):
@@ -72,17 +79,17 @@ def track_tabs(
         with ui.tab_panel(audio_tab_handle):
             audio_tab(track)
         with ui.tab_panel(notes_tab_handle):
-            notes_tab = NotesTab(track)
+            notes_tab = NotesTab(track, actions)
         with ui.tab_panel(rhythm_tab_handle):
-            rhythm_tab = RhythmTab(track)
+            rhythm_tab = RhythmTab(track, actions)
         with ui.tab_panel(quantized_tab_handle):
-            quantized_tab = QuantizedTab(track)
+            quantized_tab = QuantizedTab(track, actions)
         with ui.tab_panel(sheet_music_tab_handle):
-            sheet_music_tab = SheetMusicTab(track)
+            sheet_music_tab = SheetMusicTab(track, actions)
         with ui.tab_panel(fretting_tab_handle):
-            fretting_tab = FrettingTab(track)
+            fretting_tab = FrettingTab(track, actions)
         with ui.tab_panel(tab_sheet_tab_handle):
-            tab_sheet_tab = TabSheetTab(track)
+            tab_sheet_tab = TabSheetTab(track, actions)
     return tabs, notes_tab, rhythm_tab, quantized_tab, sheet_music_tab, fretting_tab, tab_sheet_tab
 
 
@@ -131,4 +138,12 @@ def track_details(track_id: str) -> None:
         open_tab=lambda: _tab_name(tabs.value),
     )
     ui.separator()
-    tabs, notes_tab, rhythm_tab, quantized_tab, sheet_music_tab, fretting_tab, tab_sheet_tab = track_tabs(track)
+    # the empty tabs' buttons: the same dialogs as the track menu
+    actions = TrackActions(
+        calculate_notes=lambda: notes_dialog(track),
+        calculate_rhythm=lambda: rhythm_dialog(track),
+        generate_sheet_music=lambda: sheet_music_dialog(track, sheet_music_generated),
+        calculate_fretting=lambda: fretting_dialog(track, fretting_calculated),
+        generate_tab=lambda: tab_dialog(track, tab_generated),
+    )
+    tabs, notes_tab, rhythm_tab, quantized_tab, sheet_music_tab, fretting_tab, tab_sheet_tab = track_tabs(track, actions)

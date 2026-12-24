@@ -24,6 +24,7 @@ from gui.pages.track.components.audio_tab.channel_lane import ChannelLane
 from gui.pages.track.components.notes_tab.piano_roll import PianoRoll
 from gui.pages.track.components.quantized_tab.quantized_sidebar import QuantizedSidebar
 from gui.pages.track.components.rhythm_tab.beat_lines import BeatLines
+from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, input_buttons, missing_inputs
 
 LANE_HEIGHT = 40
 
@@ -51,8 +52,9 @@ class QuantizedTab(ui.column):
     time the tab is opened or the notes / rhythm were calculated again, and quantizes again.
     """
 
-    def __init__(self, track: Track) -> None:
+    def __init__(self, track: Track, actions: TrackActions | None = None) -> None:
         super().__init__()
+        self.actions = actions  # the empty tab's buttons (the track menu's dialogs)
         self.classes("w-full gap-2")
         self.track = track
         self.built = False  # show() ran at least once
@@ -177,16 +179,13 @@ class QuantizedTab(ui.column):
         self.clear()
         self._view = self._roll = self._lines = self._sidebar = None
         self._message = (notes_missing, rhythm_missing)
-        with self, ui.column().classes("w-full items-center mt-12 gap-2 text-muted"):
-            if notes_missing:
-                with ui.row().classes("items-center gap-2"):
-                    ui.icon("piano", size="md")
-                    ui.label('No notes yet: use "Calculate notes…" in the track menu (top right).')
-            if rhythm_missing:
-                with ui.row().classes("items-center gap-2"):
-                    ui.icon("timer", size="md")
-                    ui.label('No rhythm yet: use "Calculate rhythm…" in the track menu (top right).')
+        with self, ui.column().classes(EMPTY_CLASSES):
+            missing = " and ".join(name for name, gone in (("notes", notes_missing), ("rhythm", rhythm_missing)) if gone)
+            with ui.row().classes("items-center gap-2"):
+                ui.icon("piano" if notes_missing else "timer", size="md")
+                ui.label(f"No {missing} yet.")
             ui.label("Both are needed to place the notes in bars and beats.").classes("text-sm")
+            input_buttons(self.track, self.actions)
 
     def _build(self) -> None:
         track = self.track

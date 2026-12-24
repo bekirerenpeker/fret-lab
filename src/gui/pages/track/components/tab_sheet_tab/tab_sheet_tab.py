@@ -7,6 +7,7 @@ from core.models.track import Track
 from gui import state
 from gui.pages.track.components.part_picker import PartPicker
 from gui.pages.track.components.sheet_music_tab.score_view import ScoreView
+from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, input_buttons, missing_inputs
 
 FRETTING_OLD_TEXT = "The fretting is out of date: calculate it again in the Fretting tab."
 TAB_OLD_TEXT = "The fretting or settings changed since this was made."
@@ -23,8 +24,9 @@ class TabSheetTab(ui.column):
     tab was generated, with "Generate again" (that part's last-used settings).
     """
 
-    def __init__(self, track: Track) -> None:
+    def __init__(self, track: Track, actions: TrackActions | None = None) -> None:
         super().__init__()
+        self.actions = actions  # the empty tab's buttons (the track menu's dialogs)
         self.classes("w-full gap-2")
         self.track = track
         self.built = False  # show() ran at least once
@@ -126,7 +128,7 @@ class TabSheetTab(ui.column):
         self._notice = None
         self._shown = None
         self._message = which + for_part
-        with self._body, ui.column().classes("w-full items-center mt-12 gap-2 text-muted"):
+        with self._body, ui.column().classes(EMPTY_CLASSES):
             with ui.row().classes("items-center gap-2"):
                 ui.icon("queue_music", size="md")
                 if which == "off":
@@ -134,6 +136,8 @@ class TabSheetTab(ui.column):
                 elif which == "fretting":
                     ui.label(f"No fretting{for_part} yet: the tab is written from it.")
                 else:
-                    ui.label(f'No tab{for_part} yet: use "Generate tab…" in the track menu (top right).')
-            if which == "fretting":
-                ui.label('Use "Calculate fretting…" in the track menu (top right) first.').classes("text-sm")
+                    ui.label(f"No tab{for_part} yet.")
+            if which == "fretting" and self.actions:
+                action_button("Calculate fretting…", "tune", self.actions.calculate_fretting)
+            elif which not in ("off", "fretting") and self.actions:
+                action_button("Generate tab…", "queue_music", self.actions.generate_tab)

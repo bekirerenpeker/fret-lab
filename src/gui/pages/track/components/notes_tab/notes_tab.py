@@ -17,6 +17,7 @@ from gui.pages.track.components.audio_tab.audio_view import AudioView
 from gui.pages.track.components.audio_tab.channel_lane import ChannelLane
 from gui.pages.track.components.notes_tab.notes_sidebar import NotesSidebar
 from gui.pages.track.components.notes_tab.piano_roll import PianoRoll, flat_notes
+from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, input_buttons, missing_inputs
 
 LANE_HEIGHT = 40
 
@@ -29,8 +30,9 @@ class NotesTab(ui.column):
     changed meanwhile (settings, or moved in the audio tab) get their notes calculated again.
     """
 
-    def __init__(self, track: Track) -> None:
+    def __init__(self, track: Track, actions: TrackActions | None = None) -> None:
         super().__init__()
+        self.actions = actions  # the empty tab's buttons (the track menu's dialogs)
         self.classes("w-full gap-2")
         self.track = track
         self.built = False  # show() ran at least once
@@ -119,9 +121,12 @@ class NotesTab(ui.column):
     def _show_message(self) -> None:
         self.clear()
         self._has_view = False
-        with self, ui.row().classes("w-full justify-center mt-12 items-center gap-2 text-muted"):
-            ui.icon("piano", size="md")
-            ui.label('No notes yet: use "Calculate notes…" in the track menu (top right).')
+        with self, ui.column().classes(EMPTY_CLASSES):
+            with ui.row().classes("items-center gap-2"):
+                ui.icon("piano", size="md")
+                ui.label("No notes yet.")
+            if self.actions:
+                action_button("Calculate notes…", "piano", self.actions.calculate_notes)
 
     def _build(self) -> None:
         track = self.track

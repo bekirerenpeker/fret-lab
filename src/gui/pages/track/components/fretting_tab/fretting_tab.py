@@ -19,6 +19,7 @@ from gui.pages.track.components.fretting_tab.fretting_sidebar import FrettingSid
 from gui.pages.track.components.part_picker import PartPicker
 from gui.pages.track.components.fretting_tab.tab_roll import TabRoll
 from gui.pages.track.components.rhythm_tab.beat_lines import BeatLines
+from gui.pages.track.components.track_actions import EMPTY_CLASSES, TrackActions, action_button, input_buttons, missing_inputs
 
 LANE_HEIGHT = 40
 
@@ -35,8 +36,9 @@ class FrettingTab(ui.column):
     fretting, and loads the fretting again when its file (or the part) changed.
     """
 
-    def __init__(self, track: Track) -> None:
+    def __init__(self, track: Track, actions: TrackActions | None = None) -> None:
         super().__init__()
+        self.actions = actions  # the empty tab's buttons (the track menu's dialogs)
         self.classes("w-full gap-2")
         self.track = track
         self.built = False  # show() ran at least once
@@ -130,13 +132,14 @@ class FrettingTab(ui.column):
         self.show()
 
     def _show_message(self, which: str, for_part: str = "") -> None:
-        if self._message == which + for_part:
+        key = which + for_part + (str(missing_inputs(self.track)) if which == "quantized" else "")
+        if self._message == key:
             return
         self._body.clear()
         self._view = self._roll = self._lines = self._sidebar = self._notice = None
         self._shown = None
-        self._message = which + for_part
-        with self._body, ui.column().classes("w-full items-center mt-12 gap-2 text-muted"):
+        self._message = key
+        with self._body, ui.column().classes(EMPTY_CLASSES):
             with ui.row().classes("items-center gap-2"):
                 ui.icon("tune", size="md")
                 if which == "quantized":
@@ -144,11 +147,12 @@ class FrettingTab(ui.column):
                 elif which == "off":
                     ui.label("Every part is switched off: switch one on in the Quantized tab.")
                 else:
-                    ui.label(f'No fretting{for_part} yet: use "Calculate fretting…" in the track menu (top right).')
+                    ui.label(f"No fretting{for_part} yet.")
             if which == "quantized":
-                ui.label("Calculate the notes and the rhythm first (track menu).").classes(
-                    "text-sm"
-                )
+                ui.label("It needs the notes and the rhythm.").classes("text-sm")
+                input_buttons(self.track, self.actions)
+            elif which != "off" and self.actions:
+                action_button("Calculate fretting…", "tune", self.actions.calculate_fretting)
 
     def _build(self) -> None:
         track = self.track
